@@ -7,6 +7,57 @@ export const SETTINGS_STORAGE_KEY = "auralis-settings";
 export type AccentPreset = "mint" | "blue" | "lavender" | "amber";
 export type NotchFormat = "datetime" | "time";
 export type MusicProvider = "system" | "spotify" | "soundcloud" | "youtube_music";
+export type WidgetShapeId =
+  | "scalloped"
+  | "squircle"
+  | "pill"
+  | "clover"
+  | "arch"
+  | "card";
+export type WidgetSizePreset = "sm" | "md" | "lg";
+
+export interface WidgetDefaults {
+  globalShape: WidgetShapeId; // default: "scalloped"
+  glassOpacity: number; // 0.35 - 0.85, default: 0.62
+}
+
+export interface WidgetOverride {
+  shape?: WidgetShapeId;
+  size?: WidgetSizePreset;
+}
+
+export const WIDGET_SHAPE_IDS: WidgetShapeId[] = [
+  "scalloped",
+  "squircle",
+  "pill",
+  "clover",
+  "arch",
+  "card",
+];
+
+export const WIDGET_SHAPE_OPTIONS: Array<{
+  id: WidgetShapeId;
+  label: string;
+  description: string;
+}> = [
+  { id: "scalloped", label: "Scalloped", description: "Organic flower silhouette" },
+  { id: "squircle", label: "Squircle", description: "Smooth rounded square" },
+  { id: "pill", label: "Pill", description: "Wide capsule shape" },
+  { id: "clover", label: "Clover", description: "Soft 4-leaf mask" },
+  { id: "arch", label: "Arch", description: "Curved dome & flat base" },
+  { id: "card", label: "Card", description: "Minimal rounded rectangle" },
+];
+
+export const WIDGET_SIZE_PRESETS: Array<{
+  id: WidgetSizePreset;
+  label: string;
+  shortLabel: string;
+  scale: number;
+}> = [
+  { id: "sm", label: "Small", shortLabel: "S", scale: 0.85 },
+  { id: "md", label: "Medium", shortLabel: "M", scale: 1.0 },
+  { id: "lg", label: "Large", shortLabel: "L", scale: 1.2 },
+];
 
 export interface MusicSettings {
   provider: MusicProvider;
@@ -29,6 +80,10 @@ export interface WidgetsVisibility {
   weather: boolean;
   upcoming: boolean;
   system: boolean;
+  battery: boolean;
+  notes: boolean;
+  pomodoro: boolean;
+  quickLinks: boolean;
 }
 
 export interface PairedPhone {
@@ -61,6 +116,8 @@ export interface AuralisSettings {
 
   // Desktop Widgets
   widgetsVisible: WidgetsVisibility;
+  widgetDefaults: WidgetDefaults;
+  widgetOverrides: Record<string, WidgetOverride>;
   weatherLocation: string;
 
   // Music Player
@@ -172,7 +229,16 @@ export const DEFAULT_SETTINGS: AuralisSettings = {
     weather: true,
     upcoming: true,
     system: true,
+    battery: true,
+    notes: true,
+    pomodoro: true,
+    quickLinks: true,
   },
+  widgetDefaults: {
+    globalShape: "scalloped",
+    glassOpacity: 0.62,
+  },
+  widgetOverrides: {},
   weatherLocation: "Wayanad, KL",
 
   music: {
@@ -194,6 +260,47 @@ export const DEFAULT_SETTINGS: AuralisSettings = {
   launchOnStartup: false,
   hideInFullscreen: true,
 };
+
+function isValidWidgetShape(value: unknown): value is WidgetShapeId {
+  return (
+    typeof value === "string" &&
+    WIDGET_SHAPE_IDS.includes(value as WidgetShapeId)
+  );
+}
+
+function isValidWidgetSize(value: unknown): value is WidgetSizePreset {
+  return value === "sm" || value === "md" || value === "lg";
+}
+
+function sanitizeWidgetOverrides(raw: unknown): Record<string, WidgetOverride> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, WidgetOverride> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object") continue;
+    const entry = value as { shape?: unknown; size?: unknown };
+    const clean: WidgetOverride = {};
+    if (isValidWidgetShape(entry.shape)) clean.shape = entry.shape;
+    if (isValidWidgetSize(entry.size)) clean.size = entry.size;
+    if (clean.shape || clean.size) {
+      result[key] = clean;
+    }
+  }
+  return result;
+}
+
+export function resolveWidgetShape(
+  widgetId: string,
+  settings: AuralisSettings
+): WidgetShapeId {
+  return settings.widgetOverrides?.[widgetId]?.shape ?? settings.widgetDefaults.globalShape;
+}
+
+export function resolveWidgetSize(
+  widgetId: string,
+  settings: AuralisSettings
+): WidgetSizePreset {
+  return settings.widgetOverrides?.[widgetId]?.size ?? "md";
+}
 
 function mergeWithDefaults(raw: unknown): AuralisSettings {
   if (!raw || typeof raw !== "object") return DEFAULT_SETTINGS;
@@ -282,6 +389,17 @@ function mergeWithDefaults(raw: unknown): AuralisSettings {
         ? candidate.widgetsVisible
         : {}),
     },
+    widgetDefaults: {
+      globalShape: isValidWidgetShape(candidate.widgetDefaults?.globalShape)
+        ? candidate.widgetDefaults.globalShape
+        : DEFAULT_SETTINGS.widgetDefaults.globalShape,
+      glassOpacity:
+        typeof candidate.widgetDefaults?.glassOpacity === "number" &&
+        Number.isFinite(candidate.widgetDefaults.glassOpacity)
+          ? Math.min(0.85, Math.max(0.35, candidate.widgetDefaults.glassOpacity))
+          : DEFAULT_SETTINGS.widgetDefaults.glassOpacity,
+    },
+    widgetOverrides: sanitizeWidgetOverrides(candidate.widgetOverrides),
     weatherLocation:
       typeof candidate.weatherLocation === "string" && candidate.weatherLocation.trim()
         ? candidate.weatherLocation.trim()
@@ -386,11 +504,20 @@ export function applyAppearanceSettings(
     ? `rgba(28, 34, 40, ${opacity.toFixed(2)})`
     : `rgba(240, 244, 248, ${opacity.toFixed(2)})`;
 
+  const widgetBaseOpacity = settings.widgetDefaults?.glassOpacity ?? 0.62;
+  const widgetOpacity = isDark
+    ? Math.max(0.28, Math.min(0.85, widgetBaseOpacity - 0.04))
+    : Math.max(0.35, Math.min(0.85, widgetBaseOpacity));
+  const widgetGlassBg = isDark
+    ? `rgba(28, 34, 40, ${widgetOpacity.toFixed(2)})`
+    : `rgba(240, 244, 248, ${widgetOpacity.toFixed(2)})`;
+
   const swatch =
     ACCENT_SWATCHES.find((s) => s.id === settings.accentColor) ?? ACCENT_SWATCHES[0];
   const palette = isDark ? swatch.dark : swatch.light;
 
   root.style.setProperty("--glass-bg", glassBg);
+  root.style.setProperty("--widget-glass-bg", widgetGlassBg);
   root.style.setProperty("--glass-blur", `${settings.blurIntensity}px`);
   root.style.setProperty("--accent-mint", palette.bg);
   root.style.setProperty("--accent-mint-hover", palette.hover);

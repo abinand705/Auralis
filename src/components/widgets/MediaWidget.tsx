@@ -21,8 +21,8 @@ import {
   toSoundCloudEmbedUrl,
   toSpotifyEmbedUrl,
 } from "../../utils/music";
-import { DEFAULT_SETTINGS, type MusicSettings } from "../../utils/settings";
-import { OrganicSurface } from "./OrganicSurface";
+import { DEFAULT_SETTINGS, type MusicSettings, type WidgetShapeId } from "../../utils/settings";
+import { WidgetShape } from "../WidgetShape";
 
 interface Track {
   id: string;
@@ -66,11 +66,13 @@ function formatTime(seconds: number): string {
 export interface MediaWidgetProps {
   music?: MusicSettings;
   resolvedTheme?: ResolvedTheme;
+  shape?: WidgetShapeId;
 }
 
 export function MediaWidget({
   music = DEFAULT_SETTINGS.music,
   resolvedTheme = "light",
+  shape = "scalloped",
 }: MediaWidgetProps) {
   // Live Windows GSMTC media session when available
   const [liveMedia, setLiveMedia] = useState<MediaStatus | null>(null);
@@ -224,8 +226,9 @@ export function MediaWidget({
 
   if (shouldShowEmbed && embedUrl) {
     return (
-      <OrganicSurface
-        shape="pebble"
+      <WidgetShape
+        shape={shape}
+        organicVariant="pebble"
         className="media-widget"
         contentClassName="media-organic-content"
         ariaLabel={`${meta.label} player`}
@@ -251,7 +254,7 @@ export function MediaWidget({
           loading="lazy"
           title={`${meta.label} embedded player`}
         />
-      </OrganicSurface>
+      </WidgetShape>
     );
   }
 
@@ -273,8 +276,9 @@ export function MediaWidget({
       : null;
 
   return (
-    <OrganicSurface
-      shape="pebble"
+    <WidgetShape
+      shape={shape}
+      organicVariant="pebble"
       className="media-widget"
       contentClassName="media-organic-content"
       ariaLabel="Media player"
@@ -411,6 +415,6 @@ export function MediaWidget({
           <Repeat size={15} strokeWidth={2} />
         </button>
       </div>
-    </OrganicSurface>
+    </WidgetShape>
   );
 }

@@ -17,6 +17,8 @@ import {
   type WeatherData,
 } from "../../services/weatherService";
 import { OrganicSurface } from "./OrganicSurface";
+import { WidgetShape } from "../WidgetShape";
+import type { WidgetShapeId } from "../../utils/settings";
 
 const WEATHER_REFRESH_MS = 30 * 60 * 1000;
 
@@ -31,9 +33,13 @@ const CONDITION_ICONS: Record<WeatherCondition, LucideIcon> = {
 
 export interface WeatherWidgetProps {
   location?: string;
+  shape?: WidgetShapeId;
 }
 
-export function WeatherWidget({ location = DEFAULT_COORDS.location }: WeatherWidgetProps) {
+export function WeatherWidget({
+  location = DEFAULT_COORDS.location,
+  shape = "scalloped",
+}: WeatherWidgetProps) {
   const [weather, setWeather] = useState<WeatherData>({
     ...MOCK_WEATHER,
     location,
@@ -61,8 +67,9 @@ export function WeatherWidget({ location = DEFAULT_COORDS.location }: WeatherWid
   const CurrentIcon = CONDITION_ICONS[weather.condition];
 
   return (
-    <OrganicSurface
-      shape="cloud"
+    <WidgetShape
+      shape={shape}
+      organicVariant="cloud"
       className="weather-widget"
       contentClassName="weather-organic-content"
       ariaLabel="Weather forecast"
@@ -114,6 +121,6 @@ export function WeatherWidget({ location = DEFAULT_COORDS.location }: WeatherWid
           );
         })}
       </div>
-    </OrganicSurface>
+    </WidgetShape>
   );
 }

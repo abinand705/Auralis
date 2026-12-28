@@ -866,3 +866,109 @@
   background: var(--surface-hover);
   color: var(--text-muted);
 }
+
+/* --------------------------------------------------------------------------
+   Global Widget Shape Picker & Per-Widget Overrides
+   -------------------------------------------------------------------------- */
+
+.shape-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 820px) {
+  .shape-picker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.shape-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 6px;
+  border-radius: 16px;
+  border: 2px solid var(--settings-card-border);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.shape-picker-card:hover {
+  transform: translateY(-1px);
+  color: var(--text-primary);
+}
+
+.shape-picker-card.is-active {
+  border-color: #7ad896;
+  background: rgba(122, 216, 150, 0.14);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 2px rgba(122, 216, 150, 0.2);
+}
+
+.shape-preview-svg {
+  width: 56px;
+  height: 40px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.12));
+}
+
+.shape-picker-label {
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.widget-override-row {
+  padding: 10px 0;
+}
+
+.widget-override-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.widget-override-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-select {
+  height: 32px;
+  min-width: 138px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--settings-card-border);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  outline: none;
+  cursor: pointer;
+}
+
+.settings-select:focus {
+  border-color: var(--accent-mint-strong);
+}
+
+.widget-size-seg-btn {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}

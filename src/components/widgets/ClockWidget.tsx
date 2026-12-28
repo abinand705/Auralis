@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Sparkles } from "lucide-react";
+import type { WidgetShapeId } from "../../utils/settings";
+import { WidgetShape } from "../WidgetShape";
 
 const CLOCK_SIZE = 200;
 const CENTER = CLOCK_SIZE / 2;
@@ -54,7 +56,11 @@ function formatInfoLine(date: Date): string {
   return `${timePart} \u2022 ${weekday}, ${day} ${month}, ${year}`;
 }
 
-export function ClockWidget() {
+export interface ClockWidgetProps {
+  shape?: WidgetShapeId;
+}
+
+export function ClockWidget({ shape = "scalloped" }: ClockWidgetProps) {
   const [now, setNow] = useState(() => new Date());
   const paths = useMemo(() => buildScallopPaths(), []);
 
@@ -84,6 +90,59 @@ export function ClockWidget() {
 
   const greeting = getGreeting(hours);
   const infoLine = formatInfoLine(now);
+
+  if (shape !== "scalloped") {
+    return (
+      <WidgetShape
+        shape={shape}
+        className="clock-widget-shaped"
+        contentClassName="clock-shaped-content"
+        ariaLabel={`Analog clock: ${infoLine}`}
+      >
+        <div className="clock-shaped-face">
+          <svg
+            className="scallop-clock-svg clock-shaped-svg"
+            viewBox={`0 0 ${CLOCK_SIZE} ${CLOCK_SIZE}`}
+            aria-hidden="true"
+          >
+            <g style={{ transform: `rotate(${secondAngle}deg)`, transformOrigin: "100px 100px" }}>
+              <circle cx="100" cy="28" r="6.5" className="scallop-second-dot" />
+            </g>
+            <g style={{ transform: `rotate(${minuteAngle}deg)`, transformOrigin: "100px 100px" }}>
+              <line
+                x1="100"
+                y1="100"
+                x2="100"
+                y2="42"
+                strokeWidth="12"
+                strokeLinecap="round"
+                className="scallop-minute-hand"
+              />
+            </g>
+            <g style={{ transform: `rotate(${hourAngle}deg)`, transformOrigin: "100px 100px" }}>
+              <line
+                x1="100"
+                y1="100"
+                x2="100"
+                y2="60"
+                strokeWidth="12"
+                strokeLinecap="round"
+                className="scallop-hour-hand"
+              />
+            </g>
+            <circle cx="100" cy="100" r="3.5" className="scallop-pivot-dot" />
+          </svg>
+        </div>
+
+        <div className="scallop-clock-meta">
+          <p className="scallop-combined-pill">
+            <Sparkles size={11} strokeWidth={2.2} className="scallop-combined-icon" aria-hidden="true" />
+            <span>{greeting} &bull; {infoLine}</span>
+          </p>
+        </div>
+      </WidgetShape>
+    );
+  }
 
   return (
     <section

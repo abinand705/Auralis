@@ -78,7 +78,11 @@ export function App() {
   if (windowLabel === "widgets") {
     return (
       <main className="auralis-shell" style={{ background: "transparent" }}>
-        <WidgetsLayer settings={settings} resolvedTheme={resolvedTheme} />
+        <WidgetsLayer
+          settings={settings}
+          onUpdateSettings={updateSettings}
+          resolvedTheme={resolvedTheme}
+        />
       </main>
     );
   }

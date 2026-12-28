@@ -1,19 +1,39 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type {
+  CSSProperties,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from "react";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { MoveDiagonal2 } from "lucide-react";
+import { MoveDiagonal2, RotateCcw } from "lucide-react";
 import { SplashScreen, shouldPlayLaunchAnimation } from "./SplashScreen";
+import { BatteryWidget } from "./widgets/BatteryWidget";
 import { ClockWidget } from "./widgets/ClockWidget";
 import { MediaWidget } from "./widgets/MediaWidget";
+import { NotesWidget } from "./widgets/NotesWidget";
+import { PomodoroWidget } from "./widgets/PomodoroWidget";
+import { QuickLinksWidget } from "./widgets/QuickLinksWidget";
 import { SystemWidget } from "./widgets/SystemWidget";
 import { UpcomingWidget } from "./widgets/UpcomingWidget";
 import { WeatherWidget } from "./widgets/WeatherWidget";
 import type { ResolvedTheme } from "../types/shell";
-import { DEFAULT_SETTINGS, type AuralisSettings } from "../utils/settings";
+import {
+  DEFAULT_SETTINGS,
+  resolveWidgetShape,
+  resolveWidgetSize,
+  WIDGET_SHAPE_OPTIONS,
+  WIDGET_SIZE_PRESETS,
+  type AuralisSettings,
+  type WidgetShapeId,
+  type WidgetSizePreset,
+} from "../utils/settings";
 import {
   clampWidgetRect,
+  getPresetWidgetSize,
   useWidgetLayout,
   WIDGET_CONSTRAINTS,
+  WIDGET_IDS,
   type WidgetId,
   type WidgetRect,
 } from "../utils/widgetLayout";
@@ -27,13 +47,23 @@ interface DragState {
   startRect: WidgetRect;
 }
 
+interface ContextMenuState {
+  id: WidgetId;
+  x: number;
+  y: number;
+}
+
 export interface WidgetsLayerProps {
   settings?: AuralisSettings;
+  onUpdateSettings?: (
+    updater: Partial<AuralisSettings> | ((prev: AuralisSettings) => AuralisSettings)
+  ) => void;
   resolvedTheme?: ResolvedTheme;
 }
 
 export function WidgetsLayer({
   settings = DEFAULT_SETTINGS,
+  onUpdateSettings,
   resolvedTheme = "light",
 }: WidgetsLayerProps) {
   const { widgetsVisible, weatherLocation, music, calendar, showLaunchAnimation } = settings;
@@ -44,6 +74,7 @@ export function WidgetsLayer({
   );
   const [activeId, setActiveId] = useState<WidgetId | null>(null);
   const [liveRect, setLiveRect] = useState<WidgetRect | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const dragRef = useRef<DragState | null>(null);
 
   useEffect(() => {
@@ -54,16 +85,25 @@ export function WidgetsLayer({
     return () => window.clearTimeout(timer);
   }, [isLaunchEntering]);
 
+  // Dismiss context menu on Escape or click outside.
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setContextMenu(null);
+    };
+    const onClick = () => setContextMenu(null);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onClick);
+    };
+  }, [contextMenu]);
+
   // Sync visible widget rects to Rust for 50ms Win32 click-through hit-testing.
   useEffect(() => {
     const syncHitRegions = () => {
-      const visibleIds: WidgetId[] = [
-        ...(widgetsVisible.clock ? (["clock"] as const) : []),
-        ...(widgetsVisible.media ? (["media"] as const) : []),
-        ...(widgetsVisible.weather ? (["weather"] as const) : []),
-        ...(widgetsVisible.upcoming ? (["upcoming"] as const) : []),
-        ...(widgetsVisible.system ? (["system"] as const) : []),
-      ];
+      const visibleIds = WIDGET_IDS.filter((id) => widgetsVisible[id]);
 
       const rects = visibleIds.map((id) => {
         const r = activeId === id && liveRect ? liveRect : layout[id];
@@ -75,9 +115,18 @@ export function WidgetsLayer({
         };
       });
 
+      if (contextMenu) {
+        rects.push({
+          x: contextMenu.x,
+          y: contextMenu.y,
+          width: 224,
+          height: 230,
+        });
+      }
+
       void invoke("update_widgets_hit_regions", {
         rects,
-        editMode,
+        editMode: editMode || Boolean(contextMenu),
       }).catch(() => {
         // Running outside Tauri.
       });
@@ -86,7 +135,55 @@ export function WidgetsLayer({
     syncHitRegions();
     window.addEventListener("resize", syncHitRegions);
     return () => window.removeEventListener("resize", syncHitRegions);
-  }, [activeId, editMode, layout, liveRect, widgetsVisible]);
+  }, [activeId, contextMenu, editMode, layout, liveRect, widgetsVisible]);
+
+  const applyShapeOverride = (id: WidgetId, shape: WidgetShapeId | null) => {
+    if (!onUpdateSettings) return;
+    onUpdateSettings((prev) => {
+      const nextOverrides = { ...prev.widgetOverrides };
+      const existing = { ...(nextOverrides[id] ?? {}) };
+      if (shape === null) {
+        delete existing.shape;
+      } else {
+        existing.shape = shape;
+      }
+      if (!existing.shape && !existing.size) {
+        delete nextOverrides[id];
+      } else {
+        nextOverrides[id] = existing;
+      }
+      return { ...prev, widgetOverrides: nextOverrides };
+    });
+  };
+
+  const applySizeOverride = (id: WidgetId, size: WidgetSizePreset) => {
+    const target = getPresetWidgetSize(id, size);
+    const current = layout[id];
+    const nextRect = clampWidgetRect(id, {
+      x: current.x,
+      y: current.y,
+      width: target.width,
+      height: target.height,
+    });
+    updateWidgetRect(id, nextRect, true);
+
+    if (!onUpdateSettings) return;
+    onUpdateSettings((prev) => {
+      const nextOverrides = { ...prev.widgetOverrides };
+      const existing = { ...(nextOverrides[id] ?? {}) };
+      if (size === "md") {
+        delete existing.size;
+      } else {
+        existing.size = size;
+      }
+      if (!existing.shape && !existing.size) {
+        delete nextOverrides[id];
+      } else {
+        nextOverrides[id] = existing;
+      }
+      return { ...prev, widgetOverrides: nextOverrides };
+    });
+  };
 
   const beginInteraction = (
     event: ReactPointerEvent<HTMLElement>,
@@ -152,24 +249,69 @@ export function WidgetsLayer({
     setLiveRect(null);
   };
 
+  const handleContextMenu = (event: ReactMouseEvent<HTMLElement>, id: WidgetId) => {
+    if (!onUpdateSettings) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const maxX = Math.max(8, (window.innerWidth || 1440) - 236);
+    const maxY = Math.max(8, (window.innerHeight || 720) - 240);
+    setContextMenu({
+      id,
+      x: Math.min(maxX, Math.max(8, event.clientX)),
+      y: Math.min(maxY, Math.max(8, event.clientY)),
+    });
+  };
+
+  const shapeFor = (id: WidgetId) => resolveWidgetShape(id, settings);
+
   const widgetItems: Array<{ id: WidgetId; visible: boolean; node: ReactNode }> = [
-    { id: "clock", visible: widgetsVisible.clock, node: <ClockWidget /> },
+    { id: "clock", visible: widgetsVisible.clock, node: <ClockWidget shape={shapeFor("clock")} /> },
     {
       id: "media",
       visible: widgetsVisible.media,
-      node: <MediaWidget music={music} resolvedTheme={resolvedTheme} />,
+      node: (
+        <MediaWidget
+          music={music}
+          resolvedTheme={resolvedTheme}
+          shape={shapeFor("media")}
+        />
+      ),
     },
     {
       id: "weather",
       visible: widgetsVisible.weather,
-      node: <WeatherWidget location={weatherLocation} />,
+      node: <WeatherWidget location={weatherLocation} shape={shapeFor("weather")} />,
     },
     {
       id: "upcoming",
       visible: widgetsVisible.upcoming,
-      node: <UpcomingWidget calendar={calendar} />,
+      node: <UpcomingWidget calendar={calendar} shape={shapeFor("upcoming")} />,
     },
-    { id: "system", visible: widgetsVisible.system, node: <SystemWidget /> },
+    {
+      id: "system",
+      visible: widgetsVisible.system,
+      node: <SystemWidget shape={shapeFor("system")} />,
+    },
+    {
+      id: "battery",
+      visible: widgetsVisible.battery,
+      node: <BatteryWidget shape={shapeFor("battery")} />,
+    },
+    {
+      id: "notes",
+      visible: widgetsVisible.notes,
+      node: <NotesWidget shape={shapeFor("notes")} />,
+    },
+    {
+      id: "pomodoro",
+      visible: widgetsVisible.pomodoro,
+      node: <PomodoroWidget shape={shapeFor("pomodoro")} />,
+    },
+    {
+      id: "quickLinks",
+      visible: widgetsVisible.quickLinks,
+      node: <QuickLinksWidget shape={shapeFor("quickLinks")} />,
+    },
   ];
 
   return (
@@ -181,7 +323,7 @@ export function WidgetsLayer({
 
       {editMode && (
         <div className="widgets-edit-banner m3-glass" role="status">
-          <span>Widget Edit Mode — Drag to move • Corner to resize</span>
+          <span>Widget Edit Mode — Drag to move • Corner to resize • Pick shape &amp; size</span>
           <button
             type="button"
             className="widgets-edit-banner-btn"
@@ -196,12 +338,16 @@ export function WidgetsLayer({
         if (!visible) return null;
         const rect = activeId === id && liveRect ? liveRect : layout[id];
         const isInteracting = activeId === id;
+        const hasShapeOverride = Boolean(settings.widgetOverrides?.[id]?.shape);
+        const activeShape = shapeFor(id);
+        const activeSize = resolveWidgetSize(id, settings);
+
         const frameStyle = {
           left: `${rect.x}px`,
           top: `${rect.y}px`,
           width: `${rect.width}px`,
           height: `${rect.height}px`,
-          ...(isLaunchEntering ? { "--launch-delay": `${index * 60}ms` } : {}),
+          ...(isLaunchEntering ? { "--launch-delay": `${index * 45}ms` } : {}),
         } as CSSProperties;
 
         return (
@@ -211,6 +357,7 @@ export function WidgetsLayer({
               isLaunchEntering ? " is-launch-entering" : ""
             }`}
             style={frameStyle}
+            onContextMenu={(e) => handleContextMenu(e, id)}
           >
             {node}
 
@@ -225,6 +372,55 @@ export function WidgetsLayer({
                   title={`Drag to move ${WIDGET_CONSTRAINTS[id].label}`}
                 />
                 <span className="widget-edit-badge">{WIDGET_CONSTRAINTS[id].label}</span>
+
+                {onUpdateSettings && (
+                  <div
+                    className="widget-edit-toolbar"
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    <select
+                      className="widget-edit-select"
+                      aria-label={`Shape for ${WIDGET_CONSTRAINTS[id].label}`}
+                      value={hasShapeOverride ? activeShape : "__global__"}
+                      onChange={(e) =>
+                        applyShapeOverride(
+                          id,
+                          e.target.value === "__global__"
+                            ? null
+                            : (e.target.value as WidgetShapeId)
+                        )
+                      }
+                    >
+                      <option value="__global__">Global</option>
+                      {WIDGET_SHAPE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div
+                      className="widget-edit-sizes"
+                      role="group"
+                      aria-label={`Size for ${WIDGET_CONSTRAINTS[id].label}`}
+                    >
+                      {WIDGET_SIZE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`widget-edit-size-btn${
+                            activeSize === preset.id ? " is-active" : ""
+                          }`}
+                          onClick={() => applySizeOverride(id, preset.id)}
+                          title={`${preset.label} preset`}
+                        >
+                          {preset.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {isInteracting && (
                   <span className="widget-size-badge">
                     {rect.width} × {rect.height}
@@ -247,6 +443,64 @@ export function WidgetsLayer({
           </div>
         );
       })}
+
+      {contextMenu && (
+        <div
+          className="widget-context-menu m3-glass"
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          onPointerDown={(e) => e.stopPropagation()}
+          role="menu"
+          aria-label={`${WIDGET_CONSTRAINTS[contextMenu.id].label} options`}
+        >
+          <div className="widget-ctx-header">
+            <span>{WIDGET_CONSTRAINTS[contextMenu.id].label}</span>
+            {settings.widgetOverrides?.[contextMenu.id]?.shape && (
+              <button
+                type="button"
+                className="widget-ctx-reset"
+                onClick={() => applyShapeOverride(contextMenu.id, null)}
+                title="Use global shape"
+              >
+                <RotateCcw size={11} strokeWidth={2.3} />
+              </button>
+            )}
+          </div>
+
+          <div className="widget-ctx-label">Shape</div>
+          <div className="widget-ctx-shapes">
+            {WIDGET_SHAPE_OPTIONS.map((opt) => {
+              const isSelected = shapeFor(contextMenu.id) === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
+                  onClick={() => applyShapeOverride(contextMenu.id, opt.id)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="widget-ctx-label">Size Preset</div>
+          <div className="widget-ctx-sizes">
+            {WIDGET_SIZE_PRESETS.map((preset) => {
+              const isSelected = resolveWidgetSize(contextMenu.id, settings) === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
+                  onClick={() => applySizeOverride(contextMenu.id, preset.id)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

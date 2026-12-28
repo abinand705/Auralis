@@ -4,8 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Calendar, Check, Plus, X } from "lucide-react";
 import { SHELL_EVENTS } from "../../types/shell";
-import { DEFAULT_SETTINGS, type CalendarSettings } from "../../utils/settings";
-import { OrganicSurface } from "./OrganicSurface";
+import { DEFAULT_SETTINGS, type CalendarSettings, type WidgetShapeId } from "../../utils/settings";
+import { WidgetShape } from "../WidgetShape";
 
 interface AgendaEvent {
   id: string;
@@ -100,10 +100,12 @@ function loadCachedCalendarEvents(icsUrl: string): CalendarTask[] {
 
 export interface UpcomingWidgetProps {
   calendar?: CalendarSettings;
+  shape?: WidgetShapeId;
 }
 
 export function UpcomingWidget({
   calendar = DEFAULT_SETTINGS.calendar,
+  shape = "scalloped",
 }: UpcomingWidgetProps) {
   const [localTasks, setLocalTasks] = useState<AgendaEvent[]>(() => loadLocalTasks());
   const [calendarEvents, setCalendarEvents] = useState<CalendarTask[]>(() =>
@@ -261,8 +263,9 @@ export function UpcomingWidget({
   const visibleEvents = combinedItems.slice(0, Math.max(5, calendar.maxEvents + 2));
 
   return (
-    <OrganicSurface
-      shape="leaf"
+    <WidgetShape
+      shape={shape}
+      organicVariant="leaf"
       className="upcoming-widget"
       contentClassName="upcoming-organic-content"
       ariaLabel="Upcoming events"
@@ -381,6 +384,6 @@ export function UpcomingWidget({
           ))
         )}
       </div>
-    </OrganicSurface>
+    </WidgetShape>
   );
 }

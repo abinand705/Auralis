@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { OrganicSurface } from "./OrganicSurface";
+import type { WidgetShapeId } from "../../utils/settings";
+import { WidgetShape } from "../WidgetShape";
 
 interface SystemMetrics {
   cpu: number;
@@ -48,7 +49,11 @@ function ProgressRing({ label, percent, color }: ProgressRingProps) {
   );
 }
 
-export function SystemWidget() {
+export interface SystemWidgetProps {
+  shape?: WidgetShapeId;
+}
+
+export function SystemWidget({ shape = "scalloped" }: SystemWidgetProps) {
   const [metrics, setMetrics] = useState<SystemMetrics>({
     cpu: 0,
     ram: 0,
@@ -93,8 +98,9 @@ export function SystemWidget() {
   }, []);
 
   return (
-    <OrganicSurface
-      shape="clover"
+    <WidgetShape
+      shape={shape}
+      organicVariant="clover"
       className="system-widget"
       contentClassName="system-organic-content"
       ariaLabel="System monitor"
@@ -119,6 +125,6 @@ export function SystemWidget() {
         <ProgressRing label="RAM" percent={metrics.ram} color="#4a90d9" />
         <ProgressRing label="Storage" percent={metrics.storage} color="#8b72d6" />
       </div>
-    </OrganicSurface>
+    </WidgetShape>
   );
 }

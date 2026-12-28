@@ -25,18 +25,27 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ORGANIC_PATHS } from "./widgets/organicShapes";
+import { WIDGET_SHAPE_SVG_PATHS } from "./WidgetShape";
 import { SHELL_EVENTS, type ThemeMode } from "../types/shell";
 import {
   ACCENT_SWATCHES,
+  resolveWidgetSize,
+  WIDGET_SHAPE_OPTIONS,
+  WIDGET_SIZE_PRESETS,
   type AuralisSettings,
   type MusicProvider,
   type NotchFormat,
   type WidgetsVisibility,
+  type WidgetShapeId,
+  type WidgetSizePreset,
 } from "../utils/settings";
 import { getMusicPlatformMeta, MUSIC_PLATFORMS } from "../utils/music";
 import {
+  clampWidgetRect,
+  getPresetWidgetSize,
   requestResetWidgetLayout,
   useWidgetLayout,
+  type WidgetId,
 } from "../utils/widgetLayout";
 import "./SettingsWindow.css";
 
@@ -131,7 +140,78 @@ const WIDGET_TOGGLES: Array<{
   { key: "weather", label: "Weather", description: "Open-Meteo & 3-day clouds" },
   { key: "upcoming", label: "Upcoming", description: "Calendar & interactive tasks" },
   { key: "system", label: "System", description: "CPU, RAM & storage rings" },
+  { key: "battery", label: "Battery", description: "Live charge level & AC status" },
+  { key: "notes", label: "Notes", description: "Quick frosted-glass scratchpad" },
+  { key: "pomodoro", label: "Pomodoro", description: "Focus & break countdown timer" },
+  { key: "quickLinks", label: "Quick Links", description: "Launch favorite sites & apps" },
 ];
+
+function ShapePreviewGraphic({ shape }: { shape: WidgetShapeId }) {
+  return (
+    <svg viewBox="0 0 64 46" className="shape-preview-svg" aria-hidden="true">
+      {shape === "scalloped" && (
+        <g transform="translate(10, 1) scale(44, 44)">
+          <path
+            d={WIDGET_SHAPE_SVG_PATHS.scalloped}
+            className="wp-glass-fill wp-glass-stroke"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      )}
+      {shape === "clover" && (
+        <g transform="translate(10, 1) scale(44, 44)">
+          <path
+            d={WIDGET_SHAPE_SVG_PATHS.clover}
+            className="wp-glass-fill wp-glass-stroke"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      )}
+      {shape === "squircle" && (
+        <rect
+          x="10"
+          y="4"
+          width="44"
+          height="38"
+          rx="12"
+          className="wp-glass-fill wp-glass-stroke"
+          strokeWidth="1.5"
+        />
+      )}
+      {shape === "pill" && (
+        <rect
+          x="5"
+          y="10"
+          width="54"
+          height="26"
+          rx="13"
+          className="wp-glass-fill wp-glass-stroke"
+          strokeWidth="1.5"
+        />
+      )}
+      {shape === "arch" && (
+        <path
+          d="M 12 24 A 20 20 0 0 1 52 24 L 52 36 A 6 6 0 0 1 46 42 L 18 42 A 6 6 0 0 1 12 36 Z"
+          className="wp-glass-fill wp-glass-stroke"
+          strokeWidth="1.5"
+        />
+      )}
+      {shape === "card" && (
+        <rect
+          x="7"
+          y="6"
+          width="50"
+          height="34"
+          rx="7"
+          className="wp-glass-fill wp-glass-stroke"
+          strokeWidth="1.5"
+        />
+      )}
+    </svg>
+  );
+}
 
 function buildMiniScallopPath(): string {
   const size = 100;
@@ -263,6 +343,83 @@ function WidgetPreviewGraphic({ widgetKey }: { widgetKey: keyof WidgetsVisibilit
     );
   }
 
+  if (widgetKey === "battery") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <rect x="10" y="14" width="110" height="54" rx="18" className="wp-glass-fill wp-glass-stroke" strokeWidth="1.4" />
+          <rect x="22" y="25" width="30" height="4.5" rx="2.2" className="wp-bar-muted" />
+          <rect x="80" y="23" width="28" height="9" rx="4.5" fill="#c4eed0" />
+          <text x="22" y="48" className="wp-temp-text" fontSize="14" fontWeight="700">86%</text>
+          <rect x="22" y="54" width="86" height="6" rx="3" className="wp-ring-track" />
+          <rect x="22" y="54" width="72" height="6" rx="3" fill="#3c9b5d" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (widgetKey === "notes") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <rect x="14" y="8" width="102" height="66" rx="16" className="wp-glass-fill wp-glass-stroke" strokeWidth="1.4" />
+          <rect x="26" y="18" width="28" height="4.5" rx="2.2" className="wp-bar-strong" />
+          <rect x="26" y="30" width="74" height="3.2" rx="1.6" className="wp-bar-muted" />
+          <rect x="26" y="40" width="66" height="3.2" rx="1.6" className="wp-bar-muted" />
+          <rect x="26" y="50" width="52" height="3.2" rx="1.6" className="wp-bar-muted" />
+          <rect x="26" y="60" width="36" height="3.2" rx="1.6" className="wp-bar-muted" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (widgetKey === "pomodoro") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <rect x="22" y="6" width="86" height="70" rx="20" className="wp-glass-fill wp-glass-stroke" strokeWidth="1.4" />
+          <circle cx="65" cy="40" r="19" fill="none" className="wp-ring-track" strokeWidth="4" />
+          <circle
+            cx="65"
+            cy="40"
+            r="19"
+            fill="none"
+            stroke="#3c9b5d"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeDasharray="84 120"
+            transform="rotate(-90 65 40)"
+          />
+          <text x="65" y="43" textAnchor="middle" className="wp-temp-text" fontSize="9" fontWeight="700">25:00</text>
+          <rect x="47" y="63" width="36" height="7" rx="3.5" fill="#c4eed0" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (widgetKey === "quickLinks") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <rect x="10" y="10" width="110" height="62" rx="16" className="wp-glass-fill wp-glass-stroke" strokeWidth="1.4" />
+          {[
+            { x: 20, y: 20, c: "#6e7681" },
+            { x: 52, y: 20, c: "#e5484d" },
+            { x: 84, y: 20, c: "#2f7ec4" },
+            { x: 20, y: 44, c: "#3c9b5d" },
+            { x: 52, y: 44, c: "#c97a16" },
+            { x: 84, y: 44, c: "#795bc4" },
+          ].map((tile) => (
+            <g key={`${tile.x}-${tile.y}`}>
+              <rect x={tile.x} y={tile.y} width="26" height="19" rx="6" className="wp-mini-pill" />
+              <circle cx={tile.x + 13} cy={tile.y + 9.5} r="4" fill={tile.c} />
+            </g>
+          ))}
+        </svg>
+      </div>
+    );
+  }
+
   return (
     <div className="widget-preview-stage" aria-hidden="true">
       <svg viewBox="0 0 130 82" className="widget-preview-svg">
@@ -363,7 +520,48 @@ export function SettingsWindow({
   );
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmLayoutReset, setConfirmLayoutReset] = useState(false);
-  const { editMode: widgetEditMode, setEditMode: setWidgetEditMode } = useWidgetLayout(false);
+  const {
+    layout: widgetLayout,
+    editMode: widgetEditMode,
+    updateWidgetRect,
+    setEditMode: setWidgetEditMode,
+  } = useWidgetLayout(false);
+
+  const handleWidgetShapeOverride = (id: WidgetId, shape: WidgetShapeId | null) => {
+    onUpdateSettings((prev) => {
+      const nextOverrides = { ...prev.widgetOverrides };
+      const existing = { ...(nextOverrides[id] ?? {}) };
+      if (shape === null) delete existing.shape;
+      else existing.shape = shape;
+      if (!existing.shape && !existing.size) delete nextOverrides[id];
+      else nextOverrides[id] = existing;
+      return { ...prev, widgetOverrides: nextOverrides };
+    });
+  };
+
+  const handleWidgetSizeOverride = (id: WidgetId, size: WidgetSizePreset) => {
+    const target = getPresetWidgetSize(id, size);
+    const current = widgetLayout[id];
+    const nextRect = clampWidgetRect(id, {
+      x: current.x,
+      y: current.y,
+      width: target.width,
+      height: target.height,
+    });
+    updateWidgetRect(id, nextRect, true);
+
+    onUpdateSettings((prev) => {
+      const nextOverrides = { ...prev.widgetOverrides };
+      const existing = { ...(nextOverrides[id] ?? {}) };
+      if (size === "md") delete existing.size;
+      else existing.size = size;
+      if (!existing.shape && !existing.size) delete nextOverrides[id];
+      else nextOverrides[id] = existing;
+      return { ...prev, widgetOverrides: nextOverrides };
+    });
+  };
+
+  const hasAnyWidgetOverrides = Object.keys(settings.widgetOverrides ?? {}).length > 0;
 
   const handleResetLayoutClick = () => {
     if (!confirmLayoutReset) {
@@ -970,6 +1168,149 @@ export function SettingsWindow({
                       <span className="widget-picker-desc">{item.description}</span>
                     </span>
                   </button>
+                );
+              })}
+            </div>
+
+            <div className="settings-card">
+              <div className="settings-row settings-row--stacked">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Global Widget Shape</span>
+                  <span className="settings-row-desc">
+                    Choose the default silhouette applied to all desktop widgets
+                  </span>
+                </div>
+                <div className="shape-picker-grid" role="group" aria-label="Global widget shape">
+                  {WIDGET_SHAPE_OPTIONS.map((opt) => {
+                    const isActive = settings.widgetDefaults.globalShape === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`shape-picker-card${isActive ? " is-active" : ""}`}
+                        aria-pressed={isActive}
+                        onClick={() =>
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            widgetDefaults: {
+                              ...prev.widgetDefaults,
+                              globalShape: opt.id,
+                            },
+                          }))
+                        }
+                      >
+                        <ShapePreviewGraphic shape={opt.id} />
+                        <span className="shape-picker-label">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Widget Glass Opacity</span>
+                  <span className="settings-row-desc">
+                    Adjust frosted-glass fill density for desktop widgets only
+                  </span>
+                </div>
+                <div className="slider-wrap">
+                  <span className="settings-value-badge">
+                    {Math.round(settings.widgetDefaults.glassOpacity * 100)}%
+                  </span>
+                  <input
+                    type="range"
+                    className="m3-slider"
+                    min={0.35}
+                    max={0.85}
+                    step={0.01}
+                    value={settings.widgetDefaults.glassOpacity}
+                    onChange={(e) =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        widgetDefaults: {
+                          ...prev.widgetDefaults,
+                          glassOpacity: Number(e.target.value),
+                        },
+                      }))
+                    }
+                    aria-label="Widget glass opacity"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Per-Widget Shape &amp; Size Overrides</span>
+                  <span className="settings-row-desc">
+                    Customize individual widget silhouettes or apply S / M / L size presets
+                  </span>
+                </div>
+                {hasAnyWidgetOverrides && (
+                  <button
+                    type="button"
+                    className="settings-btn settings-btn--secondary"
+                    onClick={() => onUpdateSettings({ widgetOverrides: {} })}
+                  >
+                    <RotateCcw size={13} strokeWidth={2.2} />
+                    Reset Overrides
+                  </button>
+                )}
+              </div>
+
+              {WIDGET_TOGGLES.map((item) => {
+                const override = settings.widgetOverrides?.[item.key];
+                const activeSize = resolveWidgetSize(item.key, settings);
+                return (
+                  <div key={item.key} className="settings-row widget-override-row">
+                    <span className="widget-override-name">{item.label}</span>
+                    <div className="widget-override-controls">
+                      <select
+                        className="settings-select"
+                        aria-label={`Shape override for ${item.label}`}
+                        value={override?.shape ?? "__global__"}
+                        onChange={(e) =>
+                          handleWidgetShapeOverride(
+                            item.key,
+                            e.target.value === "__global__"
+                              ? null
+                              : (e.target.value as WidgetShapeId)
+                          )
+                        }
+                      >
+                        <option value="__global__">
+                          Global ({settings.widgetDefaults.globalShape})
+                        </option>
+                        {WIDGET_SHAPE_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div
+                        className="segmented-control"
+                        role="group"
+                        aria-label={`Size preset for ${item.label}`}
+                      >
+                        {WIDGET_SIZE_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className={`segmented-btn widget-size-seg-btn${
+                              activeSize === preset.id ? " is-active" : ""
+                            }`}
+                            onClick={() => handleWidgetSizeOverride(item.key, preset.id)}
+                            title={`${preset.label} preset`}
+                          >
+                            {preset.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>

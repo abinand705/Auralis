@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import { SHELL_EVENTS } from "../types/shell";
+import type { WidgetSizePreset } from "./settings";
 
 export const WIDGET_LAYOUT_STORAGE_KEY = "auralis-widget-layout";
 
-export type WidgetId = "clock" | "media" | "weather" | "upcoming" | "system";
+export type WidgetId =
+  | "clock"
+  | "media"
+  | "weather"
+  | "upcoming"
+  | "system"
+  | "battery"
+  | "notes"
+  | "pomodoro"
+  | "quickLinks";
 
 export interface WidgetRect {
   x: number;
@@ -21,18 +31,44 @@ export const WIDGET_IDS: WidgetId[] = [
   "weather",
   "upcoming",
   "system",
+  "battery",
+  "notes",
+  "pomodoro",
+  "quickLinks",
 ];
+
+export const SIZE_PRESET_MULTIPLIERS: Record<WidgetSizePreset, number> = {
+  sm: 0.85,
+  md: 1.0,
+  lg: 1.2,
+};
 
 export const WIDGET_CONSTRAINTS: Record<
   WidgetId,
-  { minWidth: number; minHeight: number; label: string }
+  { minWidth: number; minHeight: number; baseWidth: number; baseHeight: number; label: string }
 > = {
-  clock: { minWidth: 210, minHeight: 118, label: "Clock & Greeting" },
-  media: { minWidth: 230, minHeight: 150, label: "Media Player" },
-  weather: { minWidth: 220, minHeight: 148, label: "Weather" },
-  upcoming: { minWidth: 220, minHeight: 132, label: "Upcoming Events" },
-  system: { minWidth: 220, minHeight: 132, label: "System Monitor" },
+  clock: { minWidth: 185, minHeight: 118, baseWidth: 276, baseHeight: 152, label: "Clock & Greeting" },
+  media: { minWidth: 220, minHeight: 144, baseWidth: 276, baseHeight: 190, label: "Media Player" },
+  weather: { minWidth: 210, minHeight: 142, baseWidth: 288, baseHeight: 176, label: "Weather" },
+  upcoming: { minWidth: 210, minHeight: 132, baseWidth: 288, baseHeight: 188, label: "Upcoming Events" },
+  system: { minWidth: 210, minHeight: 126, baseWidth: 288, baseHeight: 152, label: "System Monitor" },
+  battery: { minWidth: 190, minHeight: 108, baseWidth: 276, baseHeight: 126, label: "Battery Status" },
+  notes: { minWidth: 190, minHeight: 128, baseWidth: 248, baseHeight: 168, label: "Quick Notes" },
+  pomodoro: { minWidth: 190, minHeight: 136, baseWidth: 236, baseHeight: 168, label: "Pomodoro Timer" },
+  quickLinks: { minWidth: 196, minHeight: 118, baseWidth: 248, baseHeight: 144, label: "Quick Links" },
 };
+
+export function getPresetWidgetSize(
+  id: WidgetId,
+  preset: WidgetSizePreset
+): { width: number; height: number } {
+  const { baseWidth, baseHeight, minWidth, minHeight } = WIDGET_CONSTRAINTS[id];
+  const scale = SIZE_PRESET_MULTIPLIERS[preset];
+  return {
+    width: Math.max(minWidth, Math.round(baseWidth * scale)),
+    height: Math.max(minHeight, Math.round(baseHeight * scale)),
+  };
+}
 
 const EDGE_X = 24;
 const EDGE_Y = 16;
@@ -62,24 +98,38 @@ export function getDefaultWidgetLayout(
   viewportWidth = typeof window !== "undefined" ? window.innerWidth || 1440 : 1440,
   viewportHeight = typeof window !== "undefined" ? window.innerHeight || 720 : 720
 ): WidgetLayoutMap {
-  const leftW = Math.round(clamp(viewportWidth * 0.23, 276, 324));
-  const rightW = Math.round(clamp(viewportWidth * 0.24, 288, 336));
+  const leftW = Math.round(clamp(viewportWidth * 0.21, 256, 296));
+  const rightW = Math.round(clamp(viewportWidth * 0.22, 268, 308));
+  const innerW = Math.round(clamp(viewportWidth * 0.175, 218, 252));
   const rightX = Math.max(EDGE_X, viewportWidth - EDGE_X - rightW);
+  const leftInnerX = EDGE_X + leftW + 16;
+  const rightInnerX = Math.max(EDGE_X, rightX - 16 - innerW);
 
   const usableH = Math.max(480, viewportHeight - EDGE_Y * 2);
-  const clockH = 152;
-  const mediaH = 192;
-  const weatherH = Math.min(182, Math.round(usableH * 0.30));
-  const systemH = Math.min(156, Math.round(usableH * 0.26));
-  const upcomingH = Math.min(204, Math.max(150, usableH - weatherH - systemH - 28));
-  const upcomingY = Math.round(EDGE_Y + (usableH - upcomingH) / 2);
+  const clockH = Math.min(152, Math.round(usableH * 0.24));
+  const mediaH = Math.min(190, Math.round(usableH * 0.30));
+  const batteryH = Math.min(126, Math.max(112, usableH - clockH - mediaH - 28));
+  const batteryY = Math.round(EDGE_Y + clockH + Math.max(12, (usableH - clockH - mediaH - batteryH) / 2));
+
+  const weatherH = Math.min(176, Math.round(usableH * 0.28));
+  const systemH = Math.min(152, Math.round(usableH * 0.24));
+  const upcomingH = Math.min(192, Math.max(146, usableH - weatherH - systemH - 28));
+  const upcomingY = Math.round(EDGE_Y + weatherH + Math.max(12, (usableH - weatherH - systemH - upcomingH) / 2));
+
+  const notesH = Math.min(168, Math.round(usableH * 0.26));
+  const pomodoroH = Math.min(168, Math.round(usableH * 0.26));
+  const quickLinksH = Math.min(144, Math.round(usableH * 0.23));
 
   return {
     clock: clampWidgetRect("clock", { x: EDGE_X, y: EDGE_Y, width: leftW, height: clockH }, viewportWidth, viewportHeight),
+    battery: clampWidgetRect("battery", { x: EDGE_X, y: batteryY, width: leftW, height: batteryH }, viewportWidth, viewportHeight),
     media: clampWidgetRect("media", { x: EDGE_X, y: viewportHeight - EDGE_Y - mediaH, width: leftW, height: mediaH }, viewportWidth, viewportHeight),
+    pomodoro: clampWidgetRect("pomodoro", { x: leftInnerX, y: EDGE_Y, width: innerW, height: pomodoroH }, viewportWidth, viewportHeight),
+    notes: clampWidgetRect("notes", { x: leftInnerX, y: viewportHeight - EDGE_Y - notesH, width: innerW, height: notesH }, viewportWidth, viewportHeight),
     weather: clampWidgetRect("weather", { x: rightX, y: EDGE_Y, width: rightW, height: weatherH }, viewportWidth, viewportHeight),
     upcoming: clampWidgetRect("upcoming", { x: rightX, y: upcomingY, width: rightW, height: upcomingH }, viewportWidth, viewportHeight),
     system: clampWidgetRect("system", { x: rightX, y: viewportHeight - EDGE_Y - systemH, width: rightW, height: systemH }, viewportWidth, viewportHeight),
+    quickLinks: clampWidgetRect("quickLinks", { x: rightInnerX, y: viewportHeight - EDGE_Y - quickLinksH, width: innerW, height: quickLinksH }, viewportWidth, viewportHeight),
   };
 }
 
