@@ -1,0 +1,1464 @@
+/* ==========================================================================
+   Module 3: Desktop Widgets Layer Styles
+   --------------------------------------------------------------------------
+   Strictly transparent outside the widget cards so the Windows 11 wallpaper
+   and open center canvas remain completely unobstructed.
+   ========================================================================== */
+
+.widgets-layer {
+  width: 100%;
+  height: 100%;
+  padding: 16px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 24px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.widgets-column {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.widgets-column--left {
+  width: clamp(276px, 23vw, 330px);
+}
+
+.widgets-column--right {
+  width: clamp(288px, 24vw, 342px);
+}
+
+/* --------------------------------------------------------------------------
+   Shared Material 3 Frosted-Glass Widget Card
+   -------------------------------------------------------------------------- */
+
+.widget-card {
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  color: var(--text-primary);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition:
+    background-color var(--duration-normal) var(--ease-standard),
+    border-color var(--duration-normal) var(--ease-standard),
+    color var(--duration-normal) var(--ease-standard),
+    box-shadow var(--duration-normal) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.widget-card:hover {
+  border-color: rgba(255, 255, 255, 0.72);
+}
+
+[data-theme="dark"] .widget-card:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.widget-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.widget-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+}
+
+.widget-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.widget-link-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+/* --------------------------------------------------------------------------
+   1. Clock & Greeting Card (Top Left)
+   -------------------------------------------------------------------------- */
+
+.clock-widget {
+  gap: 10px;
+}
+
+.clock-greeting-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+[data-theme="dark"] .clock-greeting-chip {
+  border-color: rgba(196, 238, 208, 0.22);
+}
+
+.clock-time-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.clock-time {
+  font-size: clamp(40px, 3.8vw, 52px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.clock-period {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.clock-date {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   2. Media Player Card (Bottom Left)
+   -------------------------------------------------------------------------- */
+
+.media-widget {
+  gap: 12px;
+}
+
+.media-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.media-art {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14);
+}
+
+.media-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.media-track {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-artist {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-progress-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.media-progress-bar {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-active);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.media-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint-strong);
+  transition: width 0.35s linear;
+}
+
+.media-timestamps {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.media-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+
+.media-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.media-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.media-btn:active {
+  transform: scale(0.92);
+}
+
+.media-btn.is-active {
+  color: var(--accent-mint-strong);
+  background: var(--accent-mint);
+}
+
+[data-theme="light"] .media-btn.is-active {
+  color: var(--accent-mint-text);
+}
+
+.media-btn--play {
+  width: 40px;
+  height: 40px;
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+  box-shadow: 0 2px 8px rgba(15, 61, 32, 0.14);
+}
+
+.media-btn--play:hover {
+  background: var(--accent-mint-hover);
+  color: var(--accent-mint-text);
+  transform: scale(1.05);
+}
+
+[data-theme="dark"] .media-btn--play {
+  background: #c4eed0;
+  color: #072711;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.30);
+}
+
+[data-theme="dark"] .media-btn--play:hover {
+  background: #d5f4de;
+  color: #072711;
+}
+
+/* --------------------------------------------------------------------------
+   3. Weather Card (Top Right)
+   -------------------------------------------------------------------------- */
+
+.weather-widget {
+  gap: 12px;
+}
+
+.weather-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.weather-temp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.weather-temp {
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.weather-condition {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.weather-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.weather-icon-chip {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue-text);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .weather-icon-chip {
+  background: rgba(194, 231, 255, 0.14);
+  color: #c2e7ff;
+}
+
+.weather-forecast {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--divider-color);
+}
+
+.forecast-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 4px;
+  border-radius: 12px;
+  background: var(--surface-input);
+}
+
+.forecast-day-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.forecast-day-icon {
+  color: var(--text-secondary);
+}
+
+.forecast-day-temps {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.forecast-day-low {
+  color: var(--text-muted);
+  font-weight: 500;
+  margin-left: 3px;
+}
+
+/* --------------------------------------------------------------------------
+   4. Upcoming Events Card (Middle Right)
+   -------------------------------------------------------------------------- */
+
+.upcoming-widget {
+  gap: 10px;
+}
+
+.upcoming-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.upcoming-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upcoming-form-row {
+  display: flex;
+  gap: 6px;
+}
+
+.upcoming-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border-subtle);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-input:focus {
+  background: var(--surface-input-focus);
+  border-color: var(--accent-mint-strong);
+}
+
+.upcoming-input--time {
+  flex: 1;
+}
+
+.upcoming-submit-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-submit-btn:hover {
+  background: var(--accent-mint-hover);
+}
+
+.upcoming-empty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.upcoming-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--surface-input);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-item:hover {
+  background: var(--surface-input-hover);
+}
+
+.upcoming-check {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 2px solid var(--accent-mint-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-check:active {
+  transform: scale(0.9);
+}
+
+.upcoming-content {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+}
+
+.upcoming-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-item.is-completed .upcoming-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.upcoming-time {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.upcoming-remove {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-item:hover .upcoming-remove,
+.upcoming-remove:focus-visible {
+  opacity: 1;
+}
+
+.upcoming-remove:hover {
+  background: var(--surface-active);
+  color: var(--text-primary);
+}
+
+/* --------------------------------------------------------------------------
+   5. System Monitor Card (Bottom Right)
+   -------------------------------------------------------------------------- */
+
+.system-widget {
+  gap: 12px;
+}
+
+.system-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.system-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint-strong);
+}
+
+.system-rings {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ring-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ring-wrap {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ring-svg {
+  width: 66px;
+  height: 66px;
+  transform: rotate(-90deg);
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--surface-active);
+  stroke-width: 6;
+}
+
+.ring-progress {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 450ms var(--ease-standard);
+}
+
+.ring-value {
+  position: absolute;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.ring-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Compact vertical density for shorter screens (e.g., 1080p @ 150% DPI)
+   -------------------------------------------------------------------------- */
+
+@media (max-height: 620px) {
+  .widgets-layer {
+    padding: 10px 20px;
+  }
+
+  .widgets-column {
+    gap: 10px;
+  }
+
+  .widget-card {
+    padding: 13px 16px;
+    gap: 8px;
+    border-radius: 20px;
+  }
+
+  .clock-time {
+    font-size: 36px;
+  }
+
+  .weather-temp {
+    font-size: 30px;
+  }
+
+  .weather-icon-chip,
+  .media-art {
+    width: 44px;
+    height: 44px;
+  }
+
+  .upcoming-list {
+    gap: 5px;
+  }
+
+  .upcoming-item {
+    padding: 5px 8px;
+  }
+
+  .ring-wrap,
+  .ring-svg {
+    width: 56px;
+    height: 56px;
+  }
+
+  .ring-value {
+    font-size: 11.5px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Music Platform Badge, Launch Button & Embedded Player
+   -------------------------------------------------------------------------- */
+
+.media-platform-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.media-platform-badge {
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+}
+
+.media-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.media-open-btn:hover {
+  background: var(--surface-active);
+  color: var(--text-primary);
+}
+
+.media-embed-frame {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  overflow: hidden;
+  display: block;
+}
+
+.media-launcher-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Live Album Artwork with Smooth Cross-Fade
+   -------------------------------------------------------------------------- */
+
+.media-art {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+[data-theme="dark"] .media-art {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.media-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 13px;
+  opacity: 0;
+  transition: opacity 320ms var(--ease-standard);
+}
+
+.media-art-img.is-loaded {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Widget Layout & Resize Mode
+   -------------------------------------------------------------------------- */
+
+.widgets-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.widgets-canvas.is-editing {
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] .widgets-canvas.is-editing {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.widget-frame {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: var(--radius-lg);
+}
+
+.widget-frame > .widget-card {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.widgets-canvas.is-editing .widget-frame > .widget-card {
+  border: 1.5px dashed var(--accent-mint-strong);
+  box-shadow:
+    0 6px 24px rgba(15, 23, 42, 0.16),
+    0 0 0 2px rgba(60, 155, 93, 0.14);
+}
+
+.widget-frame.is-interacting {
+  z-index: 40;
+}
+
+.widget-drag-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border-radius: var(--radius-lg);
+  cursor: grab;
+  background: transparent;
+  touch-action: none;
+}
+
+.widget-frame.is-interacting .widget-drag-overlay {
+  cursor: grabbing;
+}
+
+.widget-edit-badge {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 12;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
+}
+
+.widget-size-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  z-index: 12;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.widget-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 14;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 8px 4px 18px 4px;
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  touch-action: none;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.widget-resize-handle:hover {
+  transform: scale(1.1);
+}
+
+.widgets-edit-banner {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px 7px 16px;
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  pointer-events: auto;
+  animation: clockPopoverIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.widgets-edit-banner-btn {
+  height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.widgets-edit-banner-btn:hover {
+  background: var(--accent-mint-hover);
+}
+
+/* --------------------------------------------------------------------------
+   Material You 12-Lobe Scalloped Analog Clock
+   -------------------------------------------------------------------------- */
+
+.clock-widget-scallop {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+  pointer-events: auto;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.widgets-canvas.is-editing .widget-frame > .clock-widget-scallop {
+  border: 1.5px dashed var(--accent-mint-strong);
+  background: rgba(196, 238, 208, 0.06);
+  box-shadow: 0 0 0 2px rgba(60, 155, 93, 0.12);
+}
+
+.scallop-clock-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 6px 18px rgba(15, 23, 42, 0.16));
+}
+
+[data-theme="dark"] .scallop-clock-wrap {
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.42));
+}
+
+.scallop-blur-bg {
+  position: absolute;
+  inset: 0;
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.scallop-clock-svg {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.scallop-clock-border {
+  stroke: var(--glass-border);
+}
+
+.scallop-hour-hand {
+  stroke: #1f1f1f;
+}
+
+.scallop-minute-hand {
+  stroke: rgba(71, 85, 105, 0.72);
+}
+
+.scallop-second-dot {
+  fill: var(--accent-mint-strong);
+}
+
+.scallop-pivot-dot {
+  fill: var(--glass-bg-elevated);
+}
+
+[data-theme="dark"] .scallop-hour-hand {
+  stroke: #f8fafc;
+}
+
+[data-theme="dark"] .scallop-minute-hand {
+  stroke: rgba(203, 213, 225, 0.68);
+}
+
+[data-theme="dark"] .scallop-second-dot {
+  fill: #c4eed0;
+}
+
+[data-theme="dark"] .scallop-pivot-dot {
+  fill: rgba(28, 34, 40, 0.85);
+}
+
+.scallop-clock-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.scallop-greeting-chip {
+  align-self: center;
+  padding: 3px 10px;
+  font-size: 11px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.scallop-date-line {
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+  color: var(--text-primary);
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Unified Organic Surface Primitive (SVG clipPath + Non-Scaling Border)
+   -------------------------------------------------------------------------- */
+
+.organic-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: auto;
+  color: var(--text-primary);
+  filter: drop-shadow(0 6px 18px rgba(15, 23, 42, 0.14));
+  transition: filter var(--duration-normal) var(--ease-standard);
+}
+
+[data-theme="dark"] .organic-surface {
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.42));
+}
+
+.organic-defs-svg {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.organic-blur-bg {
+  position: absolute;
+  inset: 0;
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  transition: background-color var(--duration-normal) var(--ease-standard);
+}
+
+.organic-border-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.organic-border-path {
+  stroke: var(--glass-border);
+  transition: stroke var(--duration-normal) var(--ease-standard);
+}
+
+.organic-content {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.organic-content::-webkit-scrollbar {
+  display: none;
+}
+
+/* Edit mode dashed outline around organic widgets */
+.widgets-canvas.is-editing .widget-frame > .organic-surface {
+  outline: 1.5px dashed var(--accent-mint-strong);
+  outline-offset: 2px;
+  border-radius: var(--radius-lg);
+}
+
+/* Clock combined soft floating pill */
+.scallop-combined-pill {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+  color: var(--text-primary);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.scallop-combined-icon {
+  color: var(--accent-mint-strong);
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Media Player — Organic Fluid Pebble
+   -------------------------------------------------------------------------- */
+
+.media-organic-content {
+  padding: 18px 24px 18px 22px;
+  gap: 10px;
+}
+
+.media-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+  flex-shrink: 0;
+  padding-left: 4px;
+}
+
+.media-wave span {
+  width: 2.5px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--accent-mint-strong);
+  opacity: 0.45;
+  transition: height 180ms ease, opacity 180ms ease;
+}
+
+.media-wave.is-playing span {
+  opacity: 1;
+}
+
+.media-wave.is-playing span:nth-child(1) {
+  animation: mediaWaveBar 820ms ease-in-out infinite;
+}
+.media-wave.is-playing span:nth-child(2) {
+  animation: mediaWaveBar 660ms ease-in-out infinite 160ms;
+}
+.media-wave.is-playing span:nth-child(3) {
+  animation: mediaWaveBar 910ms ease-in-out infinite 280ms;
+}
+.media-wave.is-playing span:nth-child(4) {
+  animation: mediaWaveBar 740ms ease-in-out infinite 90ms;
+}
+
+@keyframes mediaWaveBar {
+  0%,
+  100% {
+    height: 4px;
+  }
+  50% {
+    height: 16px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Weather — Multi-Lobed Cloud Wave & Mini Forecast Clouds
+   -------------------------------------------------------------------------- */
+
+.weather-organic-content {
+  padding: 20px 24px 18px 22px;
+  gap: 10px;
+}
+
+.weather-forecast--clouds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding-top: 4px;
+  border-top: none;
+}
+
+.forecast-cloud-card {
+  height: 62px;
+  filter: none;
+}
+
+.forecast-cloud-card .organic-blur-bg {
+  background: var(--surface-input);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.forecast-cloud-card .organic-border-path {
+  stroke: var(--glass-border-subtle);
+}
+
+.forecast-cloud-inner {
+  padding: 8px 4px 6px;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Upcoming Events — Wave-Contoured Leaf / River Pebble
+   -------------------------------------------------------------------------- */
+
+.upcoming-organic-content {
+  padding: 20px 24px 20px 22px;
+  gap: 8px;
+}
+
+.upcoming-item--wavy {
+  padding: 7px 11px;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.upcoming-item--wavy.is-wave-a {
+  border-radius: 18px 12px 20px 11px;
+}
+
+.upcoming-item--wavy.is-wave-b {
+  border-radius: 12px 20px 11px 18px;
+}
+
+.upcoming-item--wavy:hover {
+  transform: translateX(2px);
+}
+
+/* --------------------------------------------------------------------------
+   System Monitor — Tri-Lobed / Clover Wave (Triple-Bubble)
+   -------------------------------------------------------------------------- */
+
+.system-organic-content {
+  padding: 16px 18px 16px;
+  gap: 4px;
+  justify-content: space-between;
+}
+
+.system-clover-header {
+  padding: 0 26px;
+  min-height: 18px;
+}
+
+.system-rings--clover {
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+}
+
+.system-rings--clover .ring-item {
+  justify-content: center;
+  gap: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   Staggered Launch Entrance for Organic Widgets
+   -------------------------------------------------------------------------- */
+
+.widget-frame.is-launch-entering {
+  opacity: 0;
+  animation: widgetLaunchIn 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(1000ms + var(--launch-delay, 0ms));
+}
+
+@keyframes widgetLaunchIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-frame.is-launch-entering {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Subtle Spring Hover Micro-Interactions (Disabled in Edit Mode)
+   -------------------------------------------------------------------------- */
+
+.widgets-canvas:not(.is-editing) .organic-surface {
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter var(--duration-normal) var(--ease-standard);
+}
+
+.widgets-canvas:not(.is-editing) .organic-surface:hover .organic-border-path,
+.widgets-canvas:not(.is-editing) .clock-widget-scallop:hover .scallop-clock-border {
+  stroke: var(--accent-mint-strong);
+  stroke-opacity: 0.72;
+}
+
+.scallop-blur-bg,
+.scallop-border-rotor {
+  transform-origin: center center;
+  transition: transform 600ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.scallop-border-rotor {
+  transform-origin: 100px 100px;
+}
+
+.media-art,
+.weather-icon-chip,
+.ring-progress {
+  transition:
+    transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    stroke-width 240ms ease,
+    filter 240ms ease,
+    stroke-dashoffset 450ms var(--ease-standard);
+}
+
+.media-btn {
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Calm card lift & scale when Edit Mode is OFF */
+  .widgets-canvas:not(.is-editing) .organic-surface:hover {
+    will-change: transform;
+    transform: scale(1.015);
+  }
+
+  /* Clock: gently rotate 12-lobe silhouette while hands stay upright */
+  .widgets-canvas:not(.is-editing) .clock-widget-scallop:hover .scallop-blur-bg,
+  .widgets-canvas:not(.is-editing) .clock-widget-scallop:hover .scallop-border-rotor {
+    will-change: transform;
+    transform: rotate(6deg);
+  }
+
+  /* Media: subtle artwork scale + spring button presses */
+  .widgets-canvas:not(.is-editing) .media-widget:hover .media-art {
+    will-change: transform;
+    transform: scale(1.04);
+  }
+
+  .widgets-canvas:not(.is-editing) .media-btn:hover {
+    transform: scale(1.1);
+  }
+
+  .widgets-canvas:not(.is-editing) .media-btn:active {
+    transform: scale(0.92);
+  }
+
+  /* Weather: gentle icon bob on card hover */
+  .widgets-canvas:not(.is-editing) .weather-widget:hover .weather-icon-chip {
+    will-change: transform;
+    transform: translateY(-2px);
+  }
+
+  /* Upcoming / Tasks: nudge row right with subtle mint hover tint */
+  .widgets-canvas:not(.is-editing) .upcoming-item--wavy:hover {
+    transform: translateX(3px);
+    background: var(--accent-mint);
+  }
+
+  [data-theme="dark"] .widgets-canvas:not(.is-editing) .upcoming-item--wavy:hover {
+    background: rgba(196, 238, 208, 0.14);
+  }
+
+  /* System Monitor: gently thicken & glow gauge rings on hover */
+  .widgets-canvas:not(.is-editing) .ring-item:hover .ring-progress,
+  .widgets-canvas:not(.is-editing) .system-widget:hover .ring-progress {
+    stroke-width: 7;
+    filter: drop-shadow(0 0 4px rgba(122, 216, 150, 0.45));
+  }
+}

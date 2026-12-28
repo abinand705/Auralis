@@ -1,0 +1,1708 @@
+import type { FormEvent } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
+import {
+  Calendar,
+  Check,
+  Eye,
+  EyeOff,
+  Info,
+  LayoutGrid,
+  Loader2,
+  MapPin,
+  Monitor,
+  Moon,
+  Music,
+  Palette,
+  PanelTop,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  Smartphone,
+  Sun,
+  type LucideIcon,
+} from "lucide-react";
+import { ORGANIC_PATHS } from "./widgets/organicShapes";
+import { SHELL_EVENTS, type ThemeMode } from "../types/shell";
+import {
+  ACCENT_SWATCHES,
+  type AuralisSettings,
+  type MusicProvider,
+  type NotchFormat,
+  type WidgetsVisibility,
+} from "../utils/settings";
+import { getMusicPlatformMeta, MUSIC_PLATFORMS } from "../utils/music";
+import {
+  requestResetWidgetLayout,
+  useWidgetLayout,
+} from "../utils/widgetLayout";
+import "./SettingsWindow.css";
+
+interface LocalSendDevice {
+  alias: string;
+  ip: string;
+  port: number;
+  deviceModel: string;
+  protocol: string;
+}
+
+interface LinkPairingInfo {
+  pcName: string;
+  host: string;
+  port: number;
+  token: string;
+  qrPayload: string;
+  qrSvg: string;
+}
+
+interface LinkStatusPayload {
+  connected: boolean;
+  deviceName: string;
+}
+
+type SettingsSection =
+  | "appearance"
+  | "topbar"
+  | "widgets"
+  | "dropzone"
+  | "calendar"
+  | "music"
+  | "system"
+  | "about";
+
+interface NavSection {
+  id: SettingsSection;
+  label: string;
+  icon: LucideIcon;
+}
+
+const SECTIONS: NavSection[] = [
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "topbar", label: "Top Bar & Notch", icon: PanelTop },
+  { id: "widgets", label: "Desktop Widgets", icon: LayoutGrid },
+  { id: "dropzone", label: "Phone Drop Zone", icon: Smartphone },
+  { id: "calendar", label: "Calendar & Tasks", icon: Calendar },
+  { id: "music", label: "Music Player", icon: Music },
+  { id: "system", label: "System & Startup", icon: Shield },
+  { id: "about", label: "About", icon: Info },
+];
+
+const CALENDAR_CACHE_KEY = "auralis-calendar-cache";
+const REFRESH_OPTIONS = [5, 15, 30, 60];
+
+function readCalendarSyncStatus(icsUrl: string): string {
+  if (!icsUrl.trim()) return "No calendar URL set";
+  try {
+    const raw = window.localStorage.getItem(CALENDAR_CACHE_KEY);
+    if (!raw) return "Not synced yet — click Sync Now";
+    const parsed = JSON.parse(raw) as {
+      timestamp?: number;
+      events?: unknown[];
+      lastError?: string | null;
+    };
+    if (parsed.lastError) return `Error: ${parsed.lastError}`;
+    if (typeof parsed.timestamp === "number" && Array.isArray(parsed.events)) {
+      const minsAgo = Math.max(0, Math.floor((Date.now() - parsed.timestamp) / 60_000));
+      const ago = minsAgo === 0 ? "just now" : `${minsAgo}m ago`;
+      const count = parsed.events.length;
+      return `Synced ${ago} • ${count} upcoming ${count === 1 ? "event" : "events"}`;
+    }
+  } catch {
+    // Ignore storage parse error.
+  }
+  return "Ready to sync";
+}
+
+interface LocationResult {
+  city: string;
+  latitude: number;
+  longitude: number;
+}
+
+const WIDGET_TOGGLES: Array<{
+  key: keyof WidgetsVisibility;
+  label: string;
+  description: string;
+}> = [
+  { key: "clock", label: "Clock", description: "Scalloped analog clock & greeting" },
+  { key: "media", label: "Media", description: "Live playback controls & wave" },
+  { key: "weather", label: "Weather", description: "Open-Meteo & 3-day clouds" },
+  { key: "upcoming", label: "Upcoming", description: "Calendar & interactive tasks" },
+  { key: "system", label: "System", description: "CPU, RAM & storage rings" },
+];
+
+function buildMiniScallopPath(): string {
+  const size = 100;
+  const c = size / 2;
+  const baseR = 40;
+  const amp = 3.2;
+  const lobes = 12;
+  const samples = 96;
+  const pts: string[] = [];
+  for (let i = 0; i < samples; i++) {
+    const theta = (i / samples) * Math.PI * 2;
+    const r = baseR + amp * Math.cos(lobes * theta);
+    const x = c + r * Math.cos(theta);
+    const y = c + r * Math.sin(theta);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+  return `${pts.join(" ")} Z`;
+}
+
+const MINI_SCALLOP_PATH = buildMiniScallopPath();
+
+function WidgetPreviewGraphic({ widgetKey }: { widgetKey: keyof WidgetsVisibility }) {
+  if (widgetKey === "clock") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 120 82" className="widget-preview-svg">
+          <g transform="translate(26, 2) scale(0.68)">
+            <path d={MINI_SCALLOP_PATH} className="wp-glass-fill wp-glass-stroke" strokeWidth="2.2" />
+            <circle cx="50" cy="19" r="3.4" fill="#7AD896" />
+            <line x1="50" y1="50" x2="50" y2="26" className="wp-hand-min" strokeWidth="5.5" strokeLinecap="round" />
+            <line x1="50" y1="50" x2="65" y2="42" className="wp-hand-hr" strokeWidth="5.5" strokeLinecap="round" />
+            <circle cx="50" cy="50" r="2.2" className="wp-pivot" />
+          </g>
+          <rect x="26" y="70" width="68" height="8" rx="4" className="wp-glass-fill wp-glass-stroke" strokeWidth="1" />
+          <circle cx="33" cy="74" r="1.8" fill="#7AD896" />
+          <rect x="38" y="72.8" width="48" height="2.4" rx="1.2" className="wp-bar-strong" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (widgetKey === "media") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <g transform="translate(6, 5) scale(118, 72)">
+            <path d={ORGANIC_PATHS.pebble} className="wp-glass-fill wp-glass-stroke" strokeWidth="1.3" vectorEffect="non-scaling-stroke" />
+          </g>
+          <defs>
+            <linearGradient id="wp-media-art" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#6bbf8a" />
+              <stop offset="100%" stopColor="#5ca8d6" />
+            </linearGradient>
+          </defs>
+          <rect x="20" y="19" width="22" height="22" rx="6" fill="url(#wp-media-art)" />
+          <rect x="47" y="22" width="42" height="5" rx="2.5" className="wp-bar-strong" />
+          <rect x="47" y="30" width="28" height="3.5" rx="1.75" className="wp-bar-muted" />
+          <rect x="97" y="27" width="2.4" height="6" rx="1.2" fill="#7AD896" />
+          <rect x="101.2" y="23" width="2.4" height="14" rx="1.2" fill="#7AD896" />
+          <rect x="105.4" y="26" width="2.4" height="8" rx="1.2" fill="#7AD896" />
+          <rect x="20" y="47" width="90" height="3.5" rx="1.75" className="wp-bar-muted" />
+          <rect x="20" y="47" width="52" height="3.5" rx="1.75" fill="#7AD896" />
+          <circle cx="46" cy="60" r="2.2" className="wp-bar-muted" />
+          <circle cx="65" cy="60" r="6.5" fill="#c4eed0" />
+          <polygon points="63.5,57 68.5,60 63.5,63" fill="#072711" />
+          <circle cx="84" cy="60" r="2.2" className="wp-bar-muted" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (widgetKey === "weather") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <g transform="translate(6, 3) scale(118, 76)">
+            <path d={ORGANIC_PATHS.cloud} className="wp-glass-fill wp-glass-stroke" strokeWidth="1.3" vectorEffect="non-scaling-stroke" />
+          </g>
+          <text x="20" y="33" className="wp-temp-text" fontSize="19" fontWeight="700">24°</text>
+          <rect x="20" y="37" width="36" height="3.5" rx="1.75" className="wp-bar-muted" />
+          <circle cx="96" cy="26" r="9.5" fill="#c2e7ff" opacity="0.7" />
+          <circle cx="98" cy="23" r="4.8" fill="#f5b041" />
+          <path d="M89 31h13a3.5 3.5 0 0 0-.5-7 5 5 0 0 0-9.6-1.4A4 4 0 0 0 89 31z" fill="#e2eff8" />
+          {[0, 1, 2].map((i) => (
+            <g key={i} transform={`translate(${18 + i * 32}, 47)`}>
+              <g transform="scale(28, 22)">
+                <path d={ORGANIC_PATHS.cloudMini} className="wp-mini-pill" />
+              </g>
+              <rect x="8" y="6" width="12" height="2.4" rx="1.2" className="wp-bar-muted" />
+              <circle cx="14" cy="12" r="2.2" fill={i === 0 ? "#f5b041" : i === 1 ? "#68a8e8" : "#7AD896"} />
+              <rect x="7" y="16" width="14" height="2.2" rx="1.1" className="wp-bar-strong" />
+            </g>
+          ))}
+        </svg>
+      </div>
+    );
+  }
+
+  if (widgetKey === "upcoming") {
+    return (
+      <div className="widget-preview-stage" aria-hidden="true">
+        <svg viewBox="0 0 130 82" className="widget-preview-svg">
+          <g transform="translate(6, 4) scale(118, 74)">
+            <path d={ORGANIC_PATHS.leaf} className="wp-glass-fill wp-glass-stroke" strokeWidth="1.3" vectorEffect="non-scaling-stroke" />
+          </g>
+          <rect x="20" y="15" width="38" height="4" rx="2" className="wp-bar-strong" />
+          <rect x="94" y="15" width="16" height="4" rx="2" className="wp-bar-muted" />
+          {[
+            { y: 24, color: "#3c9b5d", w: 54 },
+            { y: 40, color: "#4a90d9", w: 46 },
+            { y: 56, color: "#8b72d6", w: 58 },
+          ].map((row, idx) => (
+            <g key={idx}>
+              <rect
+                x="18"
+                y={row.y}
+                width="94"
+                height="13"
+                rx={idx % 2 === 0 ? "6" : "4"}
+                className="wp-mini-pill"
+              />
+              <circle cx="26" cy={row.y + 6.5} r="3.4" fill={row.color} />
+              <rect x="33" y={row.y + 3.8} width={row.w} height="2.8" rx="1.4" className="wp-bar-strong" />
+              <rect x="33" y={row.y + 8} width="26" height="2" rx="1" className="wp-bar-muted" />
+            </g>
+          ))}
+        </svg>
+      </div>
+    );
+  }
+
+  return (
+    <div className="widget-preview-stage" aria-hidden="true">
+      <svg viewBox="0 0 130 82" className="widget-preview-svg">
+        <g transform="translate(4, 9) scale(122, 64)">
+          <path d={ORGANIC_PATHS.clover} className="wp-glass-fill wp-glass-stroke" strokeWidth="1.3" vectorEffect="non-scaling-stroke" />
+        </g>
+        {[
+          { cx: 30, color: "#3c9b5d", dash: "44 69", label: "CPU" },
+          { cx: 65, color: "#4a90d9", dash: "48 69", label: "RAM" },
+          { cx: 100, color: "#8b72d6", dash: "54 69", label: "SSD" },
+        ].map((ring) => (
+          <g key={ring.label}>
+            <circle cx={ring.cx} cy="40" r="11" fill="none" className="wp-ring-track" strokeWidth="3.5" />
+            <circle
+              cx={ring.cx}
+              cy="40"
+              r="11"
+              fill="none"
+              stroke={ring.color}
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              strokeDasharray={ring.dash}
+              transform={`rotate(-90 ${ring.cx} 40)`}
+            />
+            <text x={ring.cx} y="59" textAnchor="middle" className="wp-ring-label" fontSize="6.5" fontWeight="600">
+              {ring.label}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`m3-switch${checked ? " is-on" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="m3-switch-thumb" aria-hidden="true" />
+    </button>
+  );
+}
+
+export interface SettingsWindowProps {
+  settings: AuralisSettings;
+  onUpdateSettings: (
+    updater: Partial<AuralisSettings> | ((prev: AuralisSettings) => AuralisSettings)
+  ) => void;
+  onResetSettings: () => void;
+  themeMode: ThemeMode;
+  onSetThemeMode: (mode: ThemeMode) => void;
+}
+
+export function SettingsWindow({
+  settings,
+  onUpdateSettings,
+  onResetSettings,
+  themeMode,
+  onSetThemeMode,
+}: SettingsWindowProps) {
+  const [section, setSection] = useState<SettingsSection>("appearance");
+  const [locationDraft, setLocationDraft] = useState(settings.weatherLocation);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [phoneIpDraft, setPhoneIpDraft] = useState(settings.preferredPhoneIp);
+  const [phoneIpSaved, setPhoneIpSaved] = useState(false);
+  const [isScanningLan, setIsScanningLan] = useState(false);
+  const [lanDevices, setLanDevices] = useState<LocalSendDevice[]>([]);
+  const [lanStatus, setLanStatus] = useState<string | null>(null);
+  const [pairedOnline, setPairedOnline] = useState<boolean | null>(null);
+  const [isCheckingPaired, setIsCheckingPaired] = useState(false);
+  const [pairingInfo, setPairingInfo] = useState<LinkPairingInfo | null>(null);
+  const [linkConnected, setLinkConnected] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [isRotatingToken, setIsRotatingToken] = useState(false);
+  const [musicDraft, setMusicDraft] = useState(settings.music);
+  const [musicSaved, setMusicSaved] = useState(false);
+  const [calendarDraft, setCalendarDraft] = useState(settings.calendar);
+  const [showIcsUrl, setShowIcsUrl] = useState(false);
+  const [isSyncingCal, setIsSyncingCal] = useState(false);
+  const [calStatus, setCalStatus] = useState(() =>
+    readCalendarSyncStatus(settings.calendar.icsUrl)
+  );
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmLayoutReset, setConfirmLayoutReset] = useState(false);
+  const { editMode: widgetEditMode, setEditMode: setWidgetEditMode } = useWidgetLayout(false);
+
+  const handleResetLayoutClick = () => {
+    if (!confirmLayoutReset) {
+      setConfirmLayoutReset(true);
+      window.setTimeout(() => setConfirmLayoutReset(false), 3000);
+      return;
+    }
+    requestResetWidgetLayout();
+    setConfirmLayoutReset(false);
+  };
+
+  useEffect(() => {
+    setLocationDraft(settings.weatherLocation);
+  }, [settings.weatherLocation]);
+
+  useEffect(() => {
+    setPhoneIpDraft(settings.preferredPhoneIp);
+  }, [settings.preferredPhoneIp]);
+
+  // Load Auralis Link pairing QR & subscribe to live WebSocket connection status.
+  useEffect(() => {
+    if (section !== "dropzone") return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    void invoke<LinkPairingInfo>("get_link_pairing_info")
+      .then((info) => {
+        if (!active) return;
+        setPairingInfo(info);
+        setLinkError(null);
+        if (info.token && info.token !== settings.linkToken) {
+          onUpdateSettings({ linkToken: info.token });
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLinkError(typeof err === "string" ? err : "Could not load pairing QR.");
+      });
+
+    void invoke<{ connected: boolean }>("get_link_status")
+      .then((st) => {
+        if (active) setLinkConnected(st.connected);
+      })
+      .catch(() => {});
+
+    void listen<LinkStatusPayload>("phone-link-status", (event) => {
+      if (active && event.payload) {
+        setLinkConnected(Boolean(event.payload.connected));
+      }
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [onUpdateSettings, section, settings.linkToken]);
+
+  const handleRegenerateLinkToken = async () => {
+    setIsRotatingToken(true);
+    try {
+      const info = await invoke<LinkPairingInfo>("regenerate_link_token");
+      setPairingInfo(info);
+      setLinkConnected(false);
+      setLinkError(null);
+      if (info.token) {
+        onUpdateSettings({ linkToken: info.token });
+      }
+    } catch (err) {
+      setLinkError(typeof err === "string" ? err : "Could not rotate pairing token.");
+    } finally {
+      setIsRotatingToken(false);
+    }
+  };
+
+  useEffect(() => {
+    setMusicDraft(settings.music);
+  }, [settings.music]);
+
+  useEffect(() => {
+    setCalendarDraft(settings.calendar);
+    setCalStatus(readCalendarSyncStatus(settings.calendar.icsUrl));
+  }, [settings.calendar]);
+
+  const handleSaveAndSyncCalendar = async (event?: FormEvent<HTMLFormElement>) => {
+    if (event) event.preventDefault();
+    const cleaned = {
+      ...calendarDraft,
+      icsUrl: calendarDraft.icsUrl.trim(),
+    };
+    setCalendarDraft(cleaned);
+    onUpdateSettings({ calendar: cleaned });
+
+    if (!cleaned.icsUrl) {
+      try {
+        window.localStorage.removeItem(CALENDAR_CACHE_KEY);
+      } catch {
+        // Ignore.
+      }
+      setCalStatus("No calendar URL set");
+      void emit(SHELL_EVENTS.CALENDAR_SYNC_NOW).catch(() => {});
+      return;
+    }
+
+    setIsSyncingCal(true);
+    setCalStatus("Syncing...");
+    try {
+      const events = await invoke<unknown[]>("fetch_calendar_events", {
+        icsUrl: cleaned.icsUrl,
+        maxEvents: cleaned.maxEvents,
+      });
+      try {
+        window.localStorage.setItem(
+          CALENDAR_CACHE_KEY,
+          JSON.stringify({
+            timestamp: Date.now(),
+            icsUrl: cleaned.icsUrl,
+            events,
+            lastError: null,
+          })
+        );
+      } catch {
+        // Ignore.
+      }
+      setCalStatus(
+        `Synced just now • ${events.length} upcoming ${
+          events.length === 1 ? "event" : "events"
+        }`
+      );
+      void emit(SHELL_EVENTS.CALENDAR_SYNC_NOW).catch(() => {});
+    } catch (err) {
+      const message = typeof err === "string" ? err : "Could not sync calendar feed.";
+      try {
+        window.localStorage.setItem(
+          CALENDAR_CACHE_KEY,
+          JSON.stringify({
+            timestamp: Date.now(),
+            icsUrl: cleaned.icsUrl,
+            events: [],
+            lastError: message,
+          })
+        );
+      } catch {
+        // Ignore.
+      }
+      setCalStatus(`Error: ${message}`);
+    } finally {
+      setIsSyncingCal(false);
+    }
+  };
+
+  const handleSaveMusic = (event?: FormEvent<HTMLFormElement>) => {
+    if (event) event.preventDefault();
+    onUpdateSettings({
+      music: {
+        ...musicDraft,
+        spotifyPlaylistOrUrl: musicDraft.spotifyPlaylistOrUrl.trim(),
+        soundcloudUrl: musicDraft.soundcloudUrl.trim(),
+        youtubeMusicUrl: musicDraft.youtubeMusicUrl.trim(),
+      },
+    });
+    setMusicSaved(true);
+    window.setTimeout(() => setMusicSaved(false), 1800);
+  };
+
+  const handleSelectMusicProvider = (provider: MusicProvider) => {
+    const next = { ...musicDraft, provider };
+    setMusicDraft(next);
+    onUpdateSettings({ music: next });
+  };
+
+  const handleSaveLocation = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = locationDraft.trim();
+    if (!trimmed) return;
+    setLocationStatus(null);
+    onUpdateSettings({ weatherLocation: trimmed });
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleSavePhoneIp = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const ip = phoneIpDraft.trim();
+    onUpdateSettings({
+      preferredPhoneIp: ip,
+      pairedPhone: ip
+        ? {
+            alias: settings.pairedPhone?.ip === ip ? settings.pairedPhone.alias : ip,
+            ip,
+            port: settings.pairedPhone?.port ?? 53317,
+            deviceModel: settings.pairedPhone?.ip === ip ? settings.pairedPhone.deviceModel : undefined,
+            protocol: "localsend",
+            lastSeen: new Date().toISOString(),
+          }
+        : undefined,
+    });
+    setPhoneIpSaved(true);
+    window.setTimeout(() => setPhoneIpSaved(false), 1800);
+  };
+
+  const handleCheckPairedPhone = async () => {
+    const phone = settings.pairedPhone;
+    if (!phone) return;
+    setIsCheckingPaired(true);
+    try {
+      const result = await invoke<LocalSendDevice | null>("check_paired_phone", {
+        ip: phone.ip,
+        port: phone.port,
+      });
+      if (result) {
+        setPairedOnline(true);
+        onUpdateSettings({
+          pairedPhone: {
+            alias: result.alias,
+            ip: result.ip,
+            port: result.port,
+            deviceModel: result.deviceModel,
+            protocol: "localsend",
+            lastSeen: new Date().toISOString(),
+          },
+          preferredPhoneIp: result.ip,
+        });
+      } else {
+        setPairedOnline(false);
+      }
+    } catch {
+      setPairedOnline(false);
+    } finally {
+      setIsCheckingPaired(false);
+    }
+  };
+
+  const handleUnpairPhone = () => {
+    setPairedOnline(null);
+    setPhoneIpDraft("");
+    onUpdateSettings({ pairedPhone: undefined, preferredPhoneIp: "" });
+  };
+
+  const handleScanLanDevices = async () => {
+    setIsScanningLan(true);
+    setLanStatus(null);
+    try {
+      const devices = await invoke<LocalSendDevice[]>("discover_localsend_devices", {
+        preferredIp: phoneIpDraft.trim() || null,
+      });
+      setLanDevices(devices);
+      if (devices.length === 0) {
+        setLanStatus("No LocalSend receivers found — make sure LocalSend is open on the same Wi-Fi.");
+      } else {
+        setLanStatus(
+          `Found ${devices.length} ${devices.length === 1 ? "device" : "devices"}. Click one to fill its IP.`
+        );
+        if (!phoneIpDraft.trim() && devices.length === 1) {
+          const d = devices[0];
+          setPhoneIpDraft(d.ip);
+          setPairedOnline(true);
+          onUpdateSettings({
+            preferredPhoneIp: d.ip,
+            pairedPhone: {
+              alias: d.alias,
+              ip: d.ip,
+              port: d.port,
+              deviceModel: d.deviceModel,
+              protocol: "localsend",
+              lastSeen: new Date().toISOString(),
+            },
+          });
+        }
+      }
+    } catch (err) {
+      setLanStatus(typeof err === "string" ? err : "LAN scan failed.");
+    } finally {
+      setIsScanningLan(false);
+    }
+  };
+
+  const handleUseMyLocation = async () => {
+    setIsLocating(true);
+    setLocationStatus(null);
+    try {
+      const result = await invoke<LocationResult>("fetch_current_location");
+      const city = result.city.trim();
+      if (!city) {
+        throw new Error("Could not determine city name.");
+      }
+      setLocationDraft(city);
+      onUpdateSettings({ weatherLocation: city });
+      setLocationStatus(`Detected: ${city}`);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 1800);
+    } catch (err) {
+      const message =
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+          ? err.message
+          : "Could not detect current location.";
+      setLocationStatus(message);
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
+  const handleResetClick = () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      window.setTimeout(() => setConfirmReset(false), 3000);
+      return;
+    }
+    onResetSettings();
+    onSetThemeMode("system");
+    setConfirmReset(false);
+  };
+
+  const handleQuit = () => {
+    void invoke("quit_app").catch((err) => {
+      console.warn("[Auralis Settings] Could not quit app:", err);
+    });
+  };
+
+  return (
+    <div className="settings-root">
+      {/* Left Sidebar Navigation */}
+      <aside className="settings-sidebar" aria-label="Settings navigation">
+        <div className="settings-brand">
+          <div className="settings-brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 3.5L4.75 19.5h3.1l1.55-3.6h5.2l1.55 3.6h3.1L12 3.5zm-1.45 9.65L12 9.65l1.45 3.5h-2.9z"
+                fill="currentColor"
+              />
+            </svg>
+          </div>
+          <div className="settings-brand-text">
+            <span className="settings-brand-name">Auralis</span>
+            <span className="settings-brand-sub">Shell Settings</span>
+          </div>
+        </div>
+
+        <nav className="settings-nav">
+          {SECTIONS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`settings-nav-btn${section === id ? " is-active" : ""}`}
+              onClick={() => setSection(id)}
+              aria-current={section === id ? "page" : undefined}
+            >
+              <Icon size={16} strokeWidth={2} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      {/* Right Scrollable Panel */}
+      <main className="settings-content">
+        {section === "appearance" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">Appearance</h1>
+              <p className="settings-subheading">
+                Customize frosted-glass translucency, blur, theme, and Material accents across all windows.
+              </p>
+            </header>
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Theme Mode</span>
+                  <span className="settings-row-desc">
+                    Follow Windows automatically or lock Light / Dark mode
+                  </span>
+                </div>
+                <div className="segmented-control" role="group" aria-label="Theme mode">
+                  <button
+                    type="button"
+                    className={`segmented-btn${themeMode === "system" ? " is-active" : ""}`}
+                    onClick={() => onSetThemeMode("system")}
+                  >
+                    <Monitor size={14} strokeWidth={2} />
+                    System
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-btn${themeMode === "light" ? " is-active" : ""}`}
+                    onClick={() => onSetThemeMode("light")}
+                  >
+                    <Sun size={14} strokeWidth={2} />
+                    Light
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-btn${themeMode === "dark" ? " is-active" : ""}`}
+                    onClick={() => onSetThemeMode("dark")}
+                  >
+                    <Moon size={14} strokeWidth={2} />
+                    Dark
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-row settings-row--stacked">
+                <div className="slider-row-head">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">Glass Opacity</span>
+                    <span className="settings-row-desc">
+                      Adjusts frosted surface transparency for bars and widgets
+                    </span>
+                  </div>
+                  <span className="settings-value-badge">
+                    {Math.round(settings.glassOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  className="settings-slider"
+                  min={0.35}
+                  max={0.95}
+                  step={0.01}
+                  value={settings.glassOpacity}
+                  onChange={(e) =>
+                    onUpdateSettings({ glassOpacity: Number(e.target.value) })
+                  }
+                  aria-label="Glass opacity"
+                />
+              </div>
+
+              <div className="settings-row settings-row--stacked">
+                <div className="slider-row-head">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">Blur Intensity</span>
+                    <span className="settings-row-desc">
+                      Controls backdrop blur radius behind glass panels
+                    </span>
+                  </div>
+                  <span className="settings-value-badge">{settings.blurIntensity}px</span>
+                </div>
+                <input
+                  type="range"
+                  className="settings-slider"
+                  min={0}
+                  max={36}
+                  step={1}
+                  value={settings.blurIntensity}
+                  onChange={(e) =>
+                    onUpdateSettings({ blurIntensity: Number(e.target.value) })
+                  }
+                  aria-label="Blur intensity"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Accent Color</span>
+                  <span className="settings-row-desc">
+                    Pastel highlight for active pills, buttons, and indicators
+                  </span>
+                </div>
+                <div className="swatch-group" role="group" aria-label="Accent color">
+                  {ACCENT_SWATCHES.map((swatch) => {
+                    const isActive = settings.accentColor === swatch.id;
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        className={`swatch-btn${isActive ? " is-active" : ""}`}
+                        style={{ backgroundColor: swatch.swatch }}
+                        onClick={() => onUpdateSettings({ accentColor: swatch.id })}
+                        title={swatch.label}
+                        aria-label={swatch.label}
+                        aria-pressed={isActive}
+                      >
+                        {isActive && <Check size={15} strokeWidth={2.8} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {section === "topbar" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">Top Bar & Notch</h1>
+              <p className="settings-subheading">
+                Tune auto-hide behavior, reveal timing, and the collapsed notch display.
+              </p>
+            </header>
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Auto-hide Top Bar</span>
+                  <span className="settings-row-desc">
+                    Collapse into the centered notch when idle and reveal on hover
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.topBarAutoHide}
+                  onChange={(next) => onUpdateSettings({ topBarAutoHide: next })}
+                  label="Auto-hide Top Bar"
+                />
+              </div>
+
+              <div className="settings-row settings-row--stacked">
+                <div className="slider-row-head">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">Hide Delay</span>
+                    <span className="settings-row-desc">
+                      Time to wait after mouse leave before collapsing to the notch
+                    </span>
+                  </div>
+                  <span className="settings-value-badge">
+                    {settings.topBarHideDelay.toFixed(1)}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  className="settings-slider"
+                  min={0.5}
+                  max={5.0}
+                  step={0.1}
+                  value={settings.topBarHideDelay}
+                  onChange={(e) =>
+                    onUpdateSettings({ topBarHideDelay: Number(e.target.value) })
+                  }
+                  aria-label="Top bar hide delay"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Collapsed Notch Format</span>
+                  <span className="settings-row-desc">
+                    Choose what is shown in the compact top notch
+                  </span>
+                </div>
+                <div className="segmented-control" role="group" aria-label="Notch format">
+                  {(
+                    [
+                      { id: "datetime", label: "Date + Time" },
+                      { id: "time", label: "Time only" },
+                    ] as Array<{ id: NotchFormat; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`segmented-btn${
+                        settings.notchFormat === opt.id ? " is-active" : ""
+                      }`}
+                      onClick={() => onUpdateSettings({ notchFormat: opt.id })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {section === "widgets" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">Desktop Widgets</h1>
+              <p className="settings-subheading">
+                Toggle individual frosted-glass cards and configure your weather location.
+              </p>
+            </header>
+
+            <div className="widget-picker-grid" role="group" aria-label="Toggle desktop widgets">
+              {WIDGET_TOGGLES.map((item) => {
+                const enabled = settings.widgetsVisible[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`widget-picker-card${enabled ? " is-enabled" : " is-disabled"}`}
+                    aria-pressed={enabled}
+                    onClick={() =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        widgetsVisible: {
+                          ...prev.widgetsVisible,
+                          [item.key]: !enabled,
+                        },
+                      }))
+                    }
+                  >
+                    <span className="widget-picker-check" aria-hidden="true">
+                      <Check size={12} strokeWidth={3} />
+                    </span>
+                    <WidgetPreviewGraphic widgetKey={item.key} />
+                    <span className="widget-picker-meta">
+                      <span className="widget-picker-name">{item.label}</span>
+                      <span className="widget-picker-desc">{item.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Edit Widget Layout</span>
+                  <span className="settings-row-desc">
+                    Turn on to freely drag, reposition, and resize widgets on your desktop
+                  </span>
+                </div>
+                <Switch
+                  checked={widgetEditMode}
+                  onChange={setWidgetEditMode}
+                  label="Edit widget layout"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Reset Widget Layout</span>
+                  <span className="settings-row-desc">
+                    Restore all widgets to their default left/right edge positions and sizes
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`settings-btn ${
+                    confirmLayoutReset ? "settings-btn--danger" : "settings-btn--secondary"
+                  }`}
+                  onClick={handleResetLayoutClick}
+                >
+                  <RotateCcw size={14} strokeWidth={2.2} />
+                  {confirmLayoutReset ? "Click to Confirm" : "Reset Layout"}
+                </button>
+              </div>
+            </div>
+
+            <div className="settings-card">
+              <div className="settings-row settings-row--stacked">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Weather Location</span>
+                  <span className="settings-row-desc">
+                    Uses your saved city manually — real location is only read when you click Use My Location
+                  </span>
+                </div>
+                <form className="location-form location-form--wrap" onSubmit={handleSaveLocation}>
+                  <input
+                    type="text"
+                    className="settings-input"
+                    value={locationDraft}
+                    onChange={(e) => setLocationDraft(e.target.value)}
+                    placeholder="Wayanad, KL"
+                    aria-label="Weather location"
+                  />
+                  <button type="submit" className="settings-btn">
+                    {savedNotice ? "Saved" : "Apply"}
+                  </button>
+                  <button
+                    type="button"
+                    className="settings-btn settings-btn--secondary"
+                    onClick={() => void handleUseMyLocation()}
+                    disabled={isLocating}
+                  >
+                    {isLocating ? (
+                      <Loader2
+                        size={14}
+                        strokeWidth={2.2}
+                        style={{ animation: "wifiSpin 750ms linear infinite" }}
+                      />
+                    ) : (
+                      <MapPin size={14} strokeWidth={2.2} />
+                    )}
+                    {isLocating ? "Locating..." : "Use My Location"}
+                  </button>
+                </form>
+                {locationStatus && (
+                  <span className="settings-row-desc" style={{ fontWeight: 550 }}>
+                    {locationStatus}
+                  </span>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {section === "dropzone" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">Phone Drop Zone</h1>
+              <p className="settings-subheading">
+                Pair the Auralis Link Android app over local Wi-Fi for instant two-way file, link, and clipboard transfers — with LocalSend and QR fallbacks.
+              </p>
+            </header>
+
+            {/* Auralis Link Companion App Pairing Card */}
+            <div className="settings-card">
+              <div className="link-pairing-row">
+                <div className="link-qr-wrap">
+                  {pairingInfo?.qrSvg ? (
+                    <div
+                      className="link-qr-box"
+                      dangerouslySetInnerHTML={{ __html: pairingInfo.qrSvg }}
+                      aria-label="Auralis Link pairing QR code"
+                    />
+                  ) : (
+                    <div className="link-qr-box link-qr-box--empty">
+                      {linkError ?? "Loading QR…"}
+                    </div>
+                  )}
+                </div>
+
+                <div className="link-pairing-info">
+                  <div className="settings-row-title">
+                    <span
+                      className={`paired-status-dot${
+                        linkConnected ? " is-online" : ""
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>Auralis Link Companion App</span>
+                    <span className="placeholder-tag">
+                      {linkConnected ? "Connected" : "Waiting"}
+                    </span>
+                  </div>
+                  <p className="settings-row-desc" style={{ margin: "2px 0 8px" }}>
+                    Open <strong>Auralis Link</strong> on your phone and scan this QR code once. Files received from your phone save to <code>Downloads\Auralis</code>.
+                  </p>
+                  {pairingInfo && (
+                    <div className="link-meta-grid">
+                      <span>PC: <strong>{pairingInfo.pcName}</strong></span>
+                      <span>
+                        Address: <strong>{pairingInfo.host}:{pairingInfo.port}</strong>
+                      </span>
+                    </div>
+                  )}
+                  <div className="location-form" style={{ marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="settings-btn settings-btn--secondary"
+                      onClick={() => void handleRegenerateLinkToken()}
+                      disabled={isRotatingToken}
+                    >
+                      <RefreshCw
+                        size={13}
+                        strokeWidth={2.2}
+                        style={{
+                          animation: isRotatingToken
+                            ? "wifiSpin 750ms linear infinite"
+                            : undefined,
+                        }}
+                      />
+                      {isRotatingToken ? "Rotating…" : "Reset Pairing QR"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Auto-open links from Phone</span>
+                  <span className="settings-row-desc">
+                    Automatically open URLs sent from Auralis Link in your default browser
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.autoOpenPhoneUrls}
+                  onChange={(next) => onUpdateSettings({ autoOpenPhoneUrls: next })}
+                  label="Auto-open links received from Phone"
+                />
+              </div>
+            </div>
+
+            {settings.pairedPhone && (
+              <div className="settings-card">
+                <div className="settings-row">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">
+                      <span
+                        className={`paired-status-dot${
+                          pairedOnline === true
+                            ? " is-online"
+                            : pairedOnline === false
+                            ? " is-offline"
+                            : ""
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {settings.pairedPhone.alias}
+                      <span className="placeholder-tag">
+                        {settings.pairedPhone.protocol === "localsend" ? "LocalSend" : "Web"}
+                      </span>
+                    </span>
+                    <span className="settings-row-desc">
+                      {settings.pairedPhone.ip}:{settings.pairedPhone.port}
+                      {settings.pairedPhone.deviceModel
+                        ? ` • ${settings.pairedPhone.deviceModel}`
+                        : ""}
+                      {pairedOnline === true
+                        ? " • Online"
+                        : pairedOnline === false
+                        ? " • Offline (QR fallback active)"
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="location-form">
+                    <button
+                      type="button"
+                      className="settings-btn settings-btn--secondary"
+                      onClick={() => void handleCheckPairedPhone()}
+                      disabled={isCheckingPaired}
+                    >
+                      <RefreshCw
+                        size={13}
+                        strokeWidth={2.2}
+                        style={{
+                          animation: isCheckingPaired
+                            ? "wifiSpin 750ms linear infinite"
+                            : undefined,
+                        }}
+                      />
+                      {isCheckingPaired ? "Checking..." : "Ping"}
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-btn settings-btn--danger"
+                      onClick={handleUnpairPhone}
+                    >
+                      Unpair
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Enable Notch Drop-to-Phone</span>
+                  <span className="settings-row-desc">
+                    Expand the collapsed top notch into a glowing drop zone when dragging files
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.dropToPhoneEnabled}
+                  onChange={(next) => onUpdateSettings({ dropToPhoneEnabled: next })}
+                  label="Enable Notch Drop-to-Phone"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">
+                    Global hotkey: Ctrl + Shift + U
+                  </span>
+                  <span className="settings-row-desc">
+                    Send clipboard link or text to phone from anywhere in Windows
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.dropZoneHotkeyEnabled}
+                  onChange={(next) => onUpdateSettings({ dropZoneHotkeyEnabled: next })}
+                  label="Enable Ctrl + Shift + U global hotkey"
+                />
+              </div>
+
+              <div className="settings-row settings-row--stacked">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Preferred LocalSend Phone IP</span>
+                  <span className="settings-row-desc">
+                    Optional — speeds up direct sending or helps when your router blocks multicast discovery
+                  </span>
+                </div>
+                <form className="location-form location-form--wrap" onSubmit={handleSavePhoneIp}>
+                  <input
+                    type="text"
+                    className="settings-input"
+                    value={phoneIpDraft}
+                    onChange={(e) => setPhoneIpDraft(e.target.value)}
+                    placeholder="192.168.1.42"
+                    aria-label="Preferred LocalSend Phone IP"
+                  />
+                  <button type="submit" className="settings-btn">
+                    {phoneIpSaved ? "Saved" : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    className="settings-btn settings-btn--secondary"
+                    onClick={() => void handleScanLanDevices()}
+                    disabled={isScanningLan}
+                  >
+                    {isScanningLan ? (
+                      <Loader2
+                        size={14}
+                        strokeWidth={2.2}
+                        style={{ animation: "wifiSpin 750ms linear infinite" }}
+                      />
+                    ) : (
+                      <RefreshCw size={14} strokeWidth={2.2} />
+                    )}
+                    {isScanningLan ? "Scanning..." : "Scan LAN"}
+                  </button>
+                </form>
+
+                {lanStatus && (
+                  <span className="settings-row-desc" style={{ fontWeight: 550 }}>
+                    {lanStatus}
+                  </span>
+                )}
+
+                {lanDevices.length > 0 && (
+                  <div className="dropzone-device-list" role="list">
+                    {lanDevices.map((dev) => {
+                      const active = phoneIpDraft.trim() === dev.ip;
+                      return (
+                        <button
+                          key={`${dev.ip}:${dev.port}`}
+                          type="button"
+                          role="listitem"
+                          className={`dropzone-device-chip${active ? " is-active" : ""}`}
+                          onClick={() => {
+                            setPhoneIpDraft(dev.ip);
+                            setPairedOnline(true);
+                            onUpdateSettings({
+                              preferredPhoneIp: dev.ip,
+                              pairedPhone: {
+                                alias: dev.alias,
+                                ip: dev.ip,
+                                port: dev.port,
+                                deviceModel: dev.deviceModel,
+                                protocol: "localsend",
+                                lastSeen: new Date().toISOString(),
+                              },
+                            });
+                            setPhoneIpSaved(true);
+                            window.setTimeout(() => setPhoneIpSaved(false), 1800);
+                          }}
+                        >
+                          <Smartphone size={14} strokeWidth={2.1} />
+                          <span className="dropzone-device-name">{dev.alias}</span>
+                          <span className="dropzone-device-ip">
+                            {dev.ip}:{dev.port}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {section === "calendar" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">Calendar & Tasks</h1>
+              <p className="settings-subheading">
+                Sync upcoming events from Google Calendar using a private .ics feed—no OAuth or API keys required.
+              </p>
+            </header>
+
+            <div className="settings-card">
+              <form
+                className="settings-row settings-row--stacked"
+                onSubmit={(e) => void handleSaveAndSyncCalendar(e)}
+              >
+                <div className="settings-row-info">
+                  <span className="settings-row-title">
+                    Google Calendar Secret iCal URL (.ics)
+                  </span>
+                  <span className="settings-row-desc">
+                    Google Calendar → Settings → [Your Calendar] → Integrate calendar → Secret address in iCal format
+                  </span>
+                </div>
+                <div className="location-form" style={{ width: "100%" }}>
+                  <input
+                    type={showIcsUrl ? "text" : "password"}
+                    className="settings-input"
+                    style={{ flex: 1, width: "auto" }}
+                    value={calendarDraft.icsUrl}
+                    onChange={(e) =>
+                      setCalendarDraft((prev) => ({
+                        ...prev,
+                        icsUrl: e.target.value,
+                      }))
+                    }
+                    placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+                    aria-label="Google Calendar Secret iCal URL"
+                  />
+                  <button
+                    type="button"
+                    className="settings-btn settings-btn--secondary"
+                    style={{ padding: "0 10px" }}
+                    onClick={() => setShowIcsUrl((prev) => !prev)}
+                    aria-label={showIcsUrl ? "Hide URL" : "Show URL"}
+                    title={showIcsUrl ? "Hide URL" : "Show URL"}
+                  >
+                    {showIcsUrl ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                  <button type="submit" className="settings-btn" disabled={isSyncingCal}>
+                    <RefreshCw
+                      size={13}
+                      strokeWidth={2.2}
+                      style={{
+                        animation: isSyncingCal ? "wifiSpin 750ms linear infinite" : undefined,
+                      }}
+                    />
+                    {isSyncingCal ? "Syncing..." : "Sync Now"}
+                  </button>
+                </div>
+                <span className="settings-row-desc" style={{ fontWeight: 550 }}>
+                  {calStatus}
+                </span>
+              </form>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Auto-sync Calendar</span>
+                  <span className="settings-row-desc">
+                    Refresh upcoming events automatically in the background
+                  </span>
+                </div>
+                <Switch
+                  checked={calendarDraft.autoSync}
+                  onChange={(next) => {
+                    const updated = { ...calendarDraft, autoSync: next };
+                    setCalendarDraft(updated);
+                    onUpdateSettings({ calendar: updated });
+                  }}
+                  label="Auto-sync calendar"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Refresh Interval</span>
+                  <span className="settings-row-desc">
+                    How often Auralis checks your .ics feed
+                  </span>
+                </div>
+                <div className="segmented-control" role="group" aria-label="Refresh interval">
+                  {REFRESH_OPTIONS.map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      className={`segmented-btn${
+                        calendarDraft.refreshIntervalMins === mins ? " is-active" : ""
+                      }`}
+                      onClick={() => {
+                        const updated = { ...calendarDraft, refreshIntervalMins: mins };
+                        setCalendarDraft(updated);
+                        onUpdateSettings({ calendar: updated });
+                      }}
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="settings-row settings-row--stacked">
+                <div className="slider-row-head">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">Max Events</span>
+                    <span className="settings-row-desc">
+                      Maximum number of upcoming calendar events shown in the widget
+                    </span>
+                  </div>
+                  <span className="settings-value-badge">{calendarDraft.maxEvents}</span>
+                </div>
+                <input
+                  type="range"
+                  className="settings-slider"
+                  min={3}
+                  max={8}
+                  step={1}
+                  value={calendarDraft.maxEvents}
+                  onChange={(e) => {
+                    const updated = {
+                      ...calendarDraft,
+                      maxEvents: Number(e.target.value),
+                    };
+                    setCalendarDraft(updated);
+                    onUpdateSettings({ calendar: updated });
+                  }}
+                  aria-label="Maximum calendar events"
+                />
+              </div>
+            </div>
+          </>
+        )}
+
+        {section === "music" && (() => {
+          const meta = getMusicPlatformMeta(musicDraft.provider);
+          const urlFieldKey: "spotifyPlaylistOrUrl" | "soundcloudUrl" | "youtubeMusicUrl" | null =
+            musicDraft.provider === "spotify"
+              ? "spotifyPlaylistOrUrl"
+              : musicDraft.provider === "soundcloud"
+              ? "soundcloudUrl"
+              : musicDraft.provider === "youtube_music"
+              ? "youtubeMusicUrl"
+              : null;
+
+          return (
+            <>
+              <header className="settings-content-header">
+                <h1 className="settings-heading">Music Player</h1>
+                <p className="settings-subheading">
+                  Link your preferred streaming platform or fall back automatically to Windows playback (GSMTC).
+                </p>
+              </header>
+
+              <div className="settings-card">
+                <div className="settings-row settings-row--stacked">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">Preferred Platform</span>
+                    <span className="settings-row-desc">{meta.helper}</span>
+                  </div>
+                  <div
+                    className="segmented-control"
+                    style={{ alignSelf: "flex-start", flexWrap: "wrap" }}
+                    role="group"
+                    aria-label="Music platform"
+                  >
+                    {MUSIC_PLATFORMS.map((platform) => (
+                      <button
+                        key={platform.id}
+                        type="button"
+                        className={`segmented-btn${
+                          musicDraft.provider === platform.id ? " is-active" : ""
+                        }`}
+                        onClick={() => handleSelectMusicProvider(platform.id)}
+                      >
+                        {platform.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {urlFieldKey && (
+                  <form className="settings-row settings-row--stacked" onSubmit={handleSaveMusic}>
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">
+                        {meta.label} URL / Playlist
+                      </span>
+                      <span className="settings-row-desc">
+                        Optional — leave blank to automatically control active Windows audio.
+                      </span>
+                    </div>
+                    <div className="location-form" style={{ width: "100%" }}>
+                      <input
+                        type="text"
+                        className="settings-input"
+                        style={{ flex: 1, width: "auto" }}
+                        value={musicDraft[urlFieldKey]}
+                        onChange={(e) =>
+                          setMusicDraft((prev) => ({
+                            ...prev,
+                            [urlFieldKey]: e.target.value,
+                          }))
+                        }
+                        placeholder={meta.placeholder}
+                        aria-label={`${meta.label} URL`}
+                      />
+                      <button type="submit" className="settings-btn">
+                        {musicSaved ? "Saved!" : "Save & Sync"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="settings-row">
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">
+                      Auto-fallback to Windows playback
+                    </span>
+                    <span className="settings-row-desc">
+                      When another app plays audio on Windows, smoothly show its live GSMTC controls
+                    </span>
+                  </div>
+                  <Switch
+                    checked={musicDraft.autoFallbackToSystem}
+                    onChange={(next) => {
+                      const updated = { ...musicDraft, autoFallbackToSystem: next };
+                      setMusicDraft(updated);
+                      onUpdateSettings({ music: updated });
+                    }}
+                    label="Auto-fallback to Windows playback"
+                  />
+                </div>
+              </div>
+            </>
+          );
+        })()}
+
+        {section === "system" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">System & Startup</h1>
+              <p className="settings-subheading">
+                Manage Windows integration options and shell preferences.
+              </p>
+            </header>
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">
+                    Show launch animation on startup
+                  </span>
+                  <span className="settings-row-desc">
+                    Play the minimal scalloped emblem splash and staggered entrance on launch
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.showLaunchAnimation}
+                  onChange={(next) => onUpdateSettings({ showLaunchAnimation: next })}
+                  label="Show launch animation on startup"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">
+                    Auto-hide notch during fullscreen apps
+                  </span>
+                  <span className="settings-row-desc">
+                    Automatically hide Top Bar for fullscreen games, F11 browsers, and video players
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.hideInFullscreen}
+                  onChange={(next) => onUpdateSettings({ hideInFullscreen: next })}
+                  label="Auto-hide notch during fullscreen apps"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">
+                    Launch Auralis on Windows startup
+                    <span className="placeholder-tag">Planned</span>
+                  </span>
+                  <span className="settings-row-desc">
+                    Ready to wire to tauri-plugin-autostart in a future update
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.launchOnStartup}
+                  onChange={(next) => onUpdateSettings({ launchOnStartup: next })}
+                  label="Launch Auralis on Windows startup"
+                />
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Reset All Settings to Default</span>
+                  <span className="settings-row-desc">
+                    Restores theme, glass, auto-hide delays, and widgets
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`settings-btn ${
+                    confirmReset ? "settings-btn--danger" : "settings-btn--secondary"
+                  }`}
+                  onClick={handleResetClick}
+                >
+                  <RotateCcw size={14} strokeWidth={2.2} />
+                  {confirmReset ? "Click to Confirm" : "Reset All"}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {section === "about" && (
+          <>
+            <header className="settings-content-header">
+              <h1 className="settings-heading">About</h1>
+              <p className="settings-subheading">
+                Lightweight Material 3 frosted-glass desktop shell for Windows 11.
+              </p>
+            </header>
+
+            <div className="settings-card">
+              <div className="about-hero">
+                <div className="about-logo" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M12 3.5L4.75 19.5h3.1l1.55-3.6h5.2l1.55 3.6h3.1L12 3.5zm-1.45 9.65L12 9.65l1.45 3.5h-2.9z"
+                      fill="currentColor"
+                    />
+                  </svg>
+                </div>
+                <div>
+                  <h2 className="settings-heading" style={{ fontSize: 18 }}>
+                    Auralis
+                  </h2>
+                  <p className="settings-row-desc">
+                    Minimal, fast, and customizable floating desktop environment.
+                  </p>
+                  <div className="about-badges">
+                    <span className="about-badge">v0.1.0</span>
+                    <span className="about-badge about-badge--muted">Tauri v2 + React</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Quit Auralis</span>
+                  <span className="settings-row-desc">
+                    Closes the Top Bar, Widgets Layer, and Settings window
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="settings-btn settings-btn--danger"
+                  onClick={handleQuit}
+                >
+                  <Power size={14} strokeWidth={2.2} />
+                  Quit Auralis
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

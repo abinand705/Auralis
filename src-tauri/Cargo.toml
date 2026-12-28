@@ -1,0 +1,53 @@
+[package]
+name = "auralis"
+version = "0.1.0"
+description = "Auralis — lightweight Material 3 frosted-glass desktop shell for Windows 11"
+authors = ["Auralis"]
+edition = "2021"
+
+[lib]
+name = "auralis_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.33"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+chrono = "0.4"
+tokio = { version = "1", features = ["net", "fs", "io-util", "rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+axum = { version = "0.8", features = ["ws", "multipart"] }
+local-ip-address = "0.6"
+qrcode = "0.14"
+uuid = { version = "1", features = ["v4"] }
+mime_guess = "2"
+tauri-plugin-clipboard-manager = "2"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2.5.5"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "ApplicationModel",
+    "Media_Control",
+    "Devices_Radios",
+    "Storage_Streams",
+    "UI_Notifications",
+    "UI_Notifications_Management",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"

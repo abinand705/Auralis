@@ -1,0 +1,199 @@
+/* ==========================================================================
+   Auralis Design System — Material 3 Frosted Glass Tokens
+   --------------------------------------------------------------------------
+   Shared CSS custom properties for all shell modules (Top Bar,
+   Desktop Widgets, Settings). Supports explicit [data-theme="light"] (default)
+   and [data-theme="dark"] modes synced live across windows.
+   Strictly preserves window transparency on html, body, and #root.
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Frosted-glass surface tokens (Light Mode — default) */
+  --glass-bg: rgba(240, 244, 248, 0.72);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.80);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-border-subtle: rgba(31, 31, 31, 0.08);
+  --glass-blur: 20px;
+  --glass-saturate: 180%;
+  --glass-shadow:
+    0 3px 10px -1px rgba(15, 23, 42, 0.10),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  /* Material 3 pastel accents */
+  --accent-mint: #c4eed0;
+  --accent-mint-hover: #b2e6c1;
+  --accent-mint-strong: #3c9b5d;
+  --accent-mint-text: #072711;
+
+  --accent-blue: #c2e7ff;
+  --accent-blue-soft: rgba(194, 231, 255, 0.55);
+  --accent-blue-text: #003355;
+
+  --accent-lavender: #e4d9ff;
+  --accent-peach: #ffe3cc;
+  --accent-rose: #ffd8e4;
+
+  /* Neutral text & icon tokens */
+  --text-primary: #1f1f1f;
+  --text-secondary: #3c4043;
+  --text-muted: #5f6368;
+  --text-placeholder: #5f6368;
+
+  /* Interactive states */
+  --surface-hover: rgba(31, 31, 31, 0.06);
+  --surface-active: rgba(31, 31, 31, 0.10);
+  --surface-input: rgba(255, 255, 255, 0.55);
+  --surface-input-hover: rgba(255, 255, 255, 0.72);
+  --surface-input-focus: rgba(255, 255, 255, 0.90);
+  --shortcut-bg: rgba(31, 31, 31, 0.05);
+  --divider-color: rgba(31, 31, 31, 0.12);
+  --focus-ring: rgba(56, 152, 236, 0.35);
+
+  /* Typography */
+  --font-sans:
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    "Inter",
+    system-ui,
+    -apple-system,
+    sans-serif;
+
+  /* Shape / radii */
+  --radius-pill: 9999px;
+  --radius-lg: 24px;
+  --radius-md: 16px;
+  --radius-sm: 10px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+
+  /* Top bar layout metrics (fits cleanly within 64px window) */
+  --topbar-window-height: 64px;
+  --topbar-height: 46px;
+  --shell-edge-x: 12px;
+  --shell-edge-top: 6px;
+  --shell-edge-bottom: 12px;
+}
+
+/* Dark Mode — explicitly activated via [data-theme="dark"] */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --glass-bg: rgba(28, 34, 40, 0.68);
+  --glass-bg-elevated: rgba(38, 46, 54, 0.84);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-border-subtle: rgba(255, 255, 255, 0.10);
+  --glass-shadow:
+    0 3px 12px -1px rgba(0, 0, 0, 0.40),
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --accent-mint: rgba(196, 238, 208, 0.2);
+  --accent-mint-hover: rgba(196, 238, 208, 0.28);
+  --accent-mint-strong: #c4eed0;
+  --accent-mint-text: #c4eed0;
+
+  --accent-blue: #1e425d;
+  --accent-blue-soft: rgba(122, 198, 255, 0.18);
+  --accent-blue-text: #c2e7ff;
+
+  --text-primary: #f1f3f4;
+  --text-secondary: #d2d6dc;
+  --text-muted: #9aa0a6;
+  --text-placeholder: #9aa0a6;
+
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --surface-active: rgba(255, 255, 255, 0.14);
+  --surface-input: rgba(255, 255, 255, 0.07);
+  --surface-input-hover: rgba(255, 255, 255, 0.11);
+  --surface-input-focus: rgba(255, 255, 255, 0.15);
+  --shortcut-bg: rgba(255, 255, 255, 0.08);
+  --divider-color: rgba(255, 255, 255, 0.14);
+  --focus-ring: rgba(196, 238, 208, 0.32);
+}
+
+/* ==========================================================================
+   Base Reset — Strictly Transparent for Windows 11 Compositing
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  background-color: transparent;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+}
+
+/* Allow text selection inside inputs */
+input,
+textarea {
+  user-select: text;
+  font-family: inherit;
+}
+
+/* Reusable frosted-glass surface utility for all shell modules */
+.m3-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  transition:
+    background-color var(--duration-normal) var(--ease-standard),
+    border-color var(--duration-normal) var(--ease-standard),
+    color var(--duration-normal) var(--ease-standard),
+    box-shadow var(--duration-normal) var(--ease-standard);
+}
+
+/* App shell container stays completely transparent */
+.auralis-shell {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
+/* ==========================================================================
+   Hide Scrollbars Globally While Preserving Scrolling
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  scrollbar-width: none;       /* Firefox */
+  -ms-overflow-style: none;    /* Legacy Edge / IE */
+}
+
+*::-webkit-scrollbar {
+  display: none;               /* WebView2 / Chromium / Safari */
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-corner {
+  display: none;
+  background: transparent;
+}
