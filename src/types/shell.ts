@@ -33,4 +33,6 @@ export const SHELL_EVENTS = {
   WIDGET_LAYOUT_RESET: "widget-layout-reset",
   WIDGET_EDIT_MODE_CHANGED: "widget-edit-mode-changed",
   CALENDAR_SYNC_NOW: "calendar-sync-now",
+  BATTERY_STATUS: "battery-status",
+  CONNECTIVITY_EVENT: "connectivity-event",
 } as const;

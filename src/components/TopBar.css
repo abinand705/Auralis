@@ -53,6 +53,10 @@
   padding: 0 28px;
 }
 
+.top-notch.is-charging {
+  padding: 0 26px;
+}
+
 .top-notch-bg {
   position: absolute;
   inset: 0;
@@ -98,8 +102,174 @@
 
 .top-notch-progress-stroke {
   transition:
-    stroke-dashoffset 220ms linear,
+    stroke-dashoffset 250ms linear,
+    stroke 350ms ease,
     opacity 220ms ease;
+}
+
+/* Right-side inline charging bolt + % slot (zero space when unplugged) */
+.top-notch-charge-slot {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  margin-left: 0;
+  transition:
+    grid-template-columns 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.top-notch-charge-slot.is-visible {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  margin-left: 10px;
+}
+
+.top-notch-charge-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.top-notch-charge-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #ff5c5c;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: color 350ms ease;
+}
+
+.top-notch-charge-slot.is-full .top-notch-charge-live {
+  color: #ffffff;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+}
+
+[data-theme="light"] .top-notch-charge-slot.is-full .top-notch-charge-live {
+  color: #1f1f1f;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+}
+
+[data-theme="light"] .top-notch-charge-slot.is-full .top-notch-charge-icon {
+  color: #ffffff;
+  filter: drop-shadow(0 0 2px rgba(15, 23, 42, 0.35));
+}
+
+.top-notch-charge-icon {
+  flex-shrink: 0;
+  transition: color 350ms ease, filter 350ms ease;
+}
+
+.top-notch-charge-pct {
+  line-height: 1;
+}
+
+/* Subtle 100% Full badge shown inside the hovered/expanded Top Bar */
+.tray-btn.is-full-charge-badge {
+  gap: 5px;
+  padding: 0 9px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .tray-btn.is-full-charge-badge {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.full-charge-bolt {
+  color: #ffffff;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.65));
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .full-charge-bolt {
+  filter: drop-shadow(0 0 2px rgba(15, 23, 42, 0.35));
+}
+
+/* Connectivity marquee toast — overlaid inside the exact idle notch box */
+.top-notch-clock.is-hidden-for-alert {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.top-notch-connectivity {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: notchProgressFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.top-notch-conn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.top-notch-connectivity.is-connected .top-notch-conn-icon {
+  color: #7ad896;
+}
+
+.top-notch-connectivity.is-disconnected .top-notch-conn-icon {
+  color: #ff5c5c;
+}
+
+.top-notch-marquee-viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 10%,
+    black 90%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 10%,
+    black 90%,
+    transparent 100%
+  );
+}
+
+.top-notch-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  will-change: transform;
+  animation: notch-marquee-continuous 6.5s linear infinite;
+}
+
+.top-notch-marquee-text {
+  display: inline-block;
+  flex-shrink: 0;
+  padding-right: 28px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+@keyframes notch-marquee-continuous {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
 }
 
 .top-notch-content {

@@ -12,6 +12,7 @@ import {
   BatteryMedium,
   Bell,
   Bluetooth,
+  BluetoothOff,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -53,6 +54,7 @@ import {
   WifiLow,
   WifiOff,
   X,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -187,6 +189,18 @@ interface QrTransferStatusPayload {
   percent: number;
   completedFiles: number;
   totalFiles: number;
+}
+
+interface BatteryStatusEvent {
+  percent: number;
+  isCharging: boolean;
+  isFull: boolean;
+}
+
+interface ConnectivityAlertEvent {
+  kind: "bluetooth" | "wifi";
+  connected: boolean;
+  name: string;
 }
 
 interface PhoneLinkStatusPayload {
@@ -492,6 +506,11 @@ export function TopBar({
   // Notch Drop Zone (Drag-and-Drop to Phone) + Inline Progress Notch Transfer
   const [dropPhase, setDropPhase] = useState<DropZonePhase>("idle");
   const [transfer, setTransfer] = useState<NotchTransferState | null>(null);
+  const [batteryEvent, setBatteryEvent] = useState<BatteryStatusEvent | null>(null);
+  const [hideFullCharge, setHideFullCharge] = useState(false);
+  const fullChargeTimerRef = useRef<number | null>(null);
+  const [connectivityAlert, setConnectivityAlert] = useState<ConnectivityAlertEvent | null>(null);
+  const connectivityTimerRef = useRef<number | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
   const [clipboardKind, setClipboardKind] = useState<"empty" | "url" | "text">("empty");
   const [linkConnected, setLinkConnected] = useState(false);
@@ -557,6 +576,101 @@ export function TopBar({
   }, [transfer]);
 
   const isTransferActive = transfer !== null;
+
+  // Hide the white 100% full-charge indicator in the collapsed notch after 1 minute plugged in.
+  useEffect(() => {
+    const isFullCharging = Boolean(
+      batteryEvent?.isCharging && (batteryEvent.isFull || batteryEvent.percent >= 100)
+    );
+
+    if (isFullCharging) {
+      if (fullChargeTimerRef.current === null && !hideFullCharge) {
+        fullChargeTimerRef.current = window.setTimeout(() => {
+          fullChargeTimerRef.current = null;
+          setHideFullCharge(true);
+        }, 60_000);
+      }
+    } else {
+      if (fullChargeTimerRef.current !== null) {
+        window.clearTimeout(fullChargeTimerRef.current);
+        fullChargeTimerRef.current = null;
+      }
+      if (hideFullCharge) {
+        setHideFullCharge(false);
+      }
+    }
+  }, [batteryEvent, hideFullCharge]);
+
+  useEffect(() => {
+    return () => {
+      if (fullChargeTimerRef.current !== null) {
+        window.clearTimeout(fullChargeTimerRef.current);
+        fullChargeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Listen for live battery charging status & Wi-Fi/Bluetooth connect/disconnect alerts.
+  useEffect(() => {
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+
+    void invoke<{ percentage: number; is_charging: boolean; has_battery: boolean }>(
+      "get_battery_status"
+    )
+      .then((res) => {
+        if (!active) return;
+        const percent = res.has_battery ? Math.min(100, Math.max(0, Math.round(res.percentage))) : 0;
+        setBatteryEvent({
+          percent,
+          isCharging: res.has_battery && res.is_charging,
+          isFull: res.has_battery && percent >= 100,
+        });
+      })
+      .catch(() => {});
+
+    void listen<BatteryStatusEvent>(SHELL_EVENTS.BATTERY_STATUS, (event) => {
+      if (!active || !event.payload) return;
+      const p = event.payload;
+      setBatteryEvent({
+        percent: Math.min(100, Math.max(0, Math.round(p.percent))),
+        isCharging: Boolean(p.isCharging),
+        isFull: Boolean(p.isFull || p.percent >= 100),
+      });
+    })
+      .then((fn) => {
+        if (active) unlisteners.push(fn);
+        else fn();
+      })
+      .catch(() => {});
+
+    void listen<ConnectivityAlertEvent>(SHELL_EVENTS.CONNECTIVITY_EVENT, (event) => {
+      if (!active || !event.payload) return;
+      const payload = event.payload;
+      if (connectivityTimerRef.current !== null) {
+        window.clearTimeout(connectivityTimerRef.current);
+      }
+      setConnectivityAlert(payload);
+      connectivityTimerRef.current = window.setTimeout(() => {
+        connectivityTimerRef.current = null;
+        setConnectivityAlert(null);
+      }, 4500);
+    })
+      .then((fn) => {
+        if (active) unlisteners.push(fn);
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (connectivityTimerRef.current !== null) {
+        window.clearTimeout(connectivityTimerRef.current);
+        connectivityTimerRef.current = null;
+      }
+      unlisteners.forEach((fn) => fn());
+    };
+  }, []);
 
   // Keep Rust hit-testing & window height synced with active inline notch transfers.
   useEffect(() => {
@@ -650,7 +764,16 @@ export function TopBar({
       observer.disconnect();
       window.cancelAnimationFrame(rafId);
     };
-  }, [notchLabel, isTransferActive, transfer?.status, transfer?.percent]);
+  }, [
+    notchLabel,
+    isTransferActive,
+    transfer?.status,
+    transfer?.percent,
+    connectivityAlert,
+    batteryEvent?.isCharging,
+    batteryEvent?.percent,
+    hideFullCharge,
+  ]);
 
   const setPopoverWindowOpen = useCallback((open: boolean, isSearch = false) => {
     void invoke("set_topbar_popover_open", {
@@ -1961,6 +2084,49 @@ export function TopBar({
   const transferPercent = transfer
     ? Math.max(0, Math.min(100, transfer.status === "done" ? 100 : transfer.percent))
     : 0;
+
+  const chargingPercent = batteryEvent
+    ? Math.max(0, Math.min(100, batteryEvent.percent))
+    : 0;
+  const isChargingFull = Boolean(batteryEvent?.isFull || chargingPercent >= 100);
+  const isFullCharging = Boolean(batteryEvent?.isCharging && isChargingFull);
+  const showChargingInNotch = Boolean(
+    batteryEvent?.isCharging && (!isChargingFull || !hideFullCharge)
+  );
+
+  // Notch priority queue:
+  // 1. Active File Transfer -> 2. Connectivity Marquee Alert -> 3. Battery Charging -> 4. Idle
+  const notchMode: "transfer" | "connectivity" | "charging" | "idle" = transfer
+    ? "transfer"
+    : connectivityAlert
+    ? "connectivity"
+    : showChargingInNotch
+    ? "charging"
+    : "idle";
+  const showProgressSvg = notchMode === "transfer" || notchMode === "charging";
+  const progressValue = notchMode === "transfer" ? transferPercent : chargingPercent;
+  const progressStrokeColor =
+    notchMode === "transfer"
+      ? transfer?.status === "error"
+        ? "#f87171"
+        : "url(#notch-progress-gradient)"
+      : isChargingFull
+      ? "#FFFFFF"
+      : "#FF5C5C";
+  const progressFilter =
+    notchMode === "transfer"
+      ? transfer?.status === "error"
+        ? undefined
+        : "url(#notch-progress-glow)"
+      : isChargingFull
+      ? "url(#notch-charge-white-glow)"
+      : "url(#notch-charge-red-glow)";
+
+  const connectivityText = connectivityAlert
+    ? `${connectivityAlert.kind === "bluetooth" ? "Bluetooth" : "Wi-Fi"} ${
+        connectivityAlert.connected ? "connected" : "disconnected"
+      } "${connectivityAlert.name}"`
+    : "";
   const transferDirectionLabel = transfer
     ? transfer.status === "done"
       ? transfer.direction === "receive"
@@ -2181,18 +2347,26 @@ export function TopBar({
         </aside>
       )}
 
-      {/* Collapsed centered top notch — single unified SVG path + inline curved edge-hugging transfer progress */}
+      {/* Collapsed centered top notch — single unified SVG path + priority edge-hugging progress/alerts */}
       <button
         ref={notchRef}
         type="button"
-        className={`top-notch${transfer ? " is-transferring" : ""}${
-          transfer?.status === "done" ? " is-transfer-done" : ""
-        }${transfer?.status === "error" ? " is-transfer-error" : ""}`}
+        className={`top-notch${notchMode === "transfer" ? " is-transferring" : ""}${
+          notchMode === "connectivity" ? " is-connectivity" : ""
+        }${notchMode === "charging" ? " is-charging" : ""}${
+          notchMode === "charging" && isChargingFull ? " is-charging-full" : ""
+        }${transfer?.status === "done" ? " is-transfer-done" : ""}${
+          transfer?.status === "error" ? " is-transfer-error" : ""
+        }`}
         onMouseEnter={handleMouseEnter}
         onClick={handleMouseEnter}
         aria-label={
-          transfer
+          notchMode === "transfer" && transfer
             ? `${notchLabel}. ${transferDirectionLabel}: ${transfer.fileName}, ${Math.round(transferPercent)}%`
+            : notchMode === "connectivity"
+            ? connectivityText
+            : notchMode === "charging"
+            ? `${notchLabel}. ${isChargingFull ? "Fully charged" : "Charging"} ${chargingPercent}%`
             : `Reveal top bar. ${notchLabel}`
         }
         tabIndex={isExpanded ? -1 : 0}
@@ -2206,7 +2380,7 @@ export function TopBar({
           <path d={notchSvgPath} fill="var(--glass-bg)" />
         </svg>
 
-        {transfer && (
+        {showProgressSvg && (
           <svg
             className="top-notch-progress"
             viewBox={`0 0 ${Math.max(80, notchWidth)} 30`}
@@ -2237,6 +2411,32 @@ export function TopBar({
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
+              <filter
+                id="notch-charge-red-glow"
+                x="-20%"
+                y="-60%"
+                width="140%"
+                height="220%"
+              >
+                <feGaussianBlur stdDeviation="2.4" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter
+                id="notch-charge-white-glow"
+                x="-20%"
+                y="-60%"
+                width="140%"
+                height="220%"
+              >
+                <feGaussianBlur stdDeviation="2.1" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
             </defs>
             <path
               className="top-notch-progress-track"
@@ -2247,30 +2447,24 @@ export function TopBar({
             />
             <path
               className={`top-notch-progress-stroke${
-                transfer.status === "error" ? " is-error" : ""
-              }`}
+                notchMode === "transfer" && transfer?.status === "error" ? " is-error" : ""
+              }${notchMode === "charging" ? " is-charging" : ""}`}
               d={notchProgressPath}
               fill="none"
-              stroke={
-                transfer.status === "error"
-                  ? "#f87171"
-                  : "url(#notch-progress-gradient)"
-              }
+              stroke={progressStrokeColor}
               strokeWidth={3}
               strokeLinecap="round"
               pathLength={100}
               strokeDasharray="100"
-              strokeDashoffset={100 - transferPercent}
-              filter={
-                transfer.status === "error"
-                  ? undefined
-                  : "url(#notch-progress-glow)"
-              }
+              strokeDashoffset={100 - progressValue}
+              filter={progressFilter}
               style={{
                 opacity:
-                  transferPercent > 0 ||
-                  transfer.status === "done" ||
-                  transfer.status === "error"
+                  notchMode === "charging"
+                    ? 1
+                    : progressValue > 0 ||
+                      transfer?.status === "done" ||
+                      transfer?.status === "error"
                     ? 1
                     : 0,
               }}
@@ -2279,47 +2473,118 @@ export function TopBar({
         )}
 
         <span className="top-notch-content">
-          <span className="top-notch-clock">{notchLabel}</span>
           <span
-            className={`top-notch-transfer-slot${transfer ? " is-visible" : ""}`}
-            aria-hidden={!transfer}
+            className={`top-notch-clock${
+              notchMode === "connectivity" ? " is-hidden-for-alert" : ""
+            }`}
+            aria-hidden={notchMode === "connectivity"}
           >
-            <span className="top-notch-transfer-inner">
-              {transfer && (
-                <>
-                  <span className="top-notch-transfer-sep" aria-hidden="true" />
-                  {transfer.status === "done" ? (
-                    <span className="top-notch-transfer-done">
-                      <Check size={13} strokeWidth={3} />
-                    </span>
-                  ) : transfer.status === "error" ? (
-                    <span className="top-notch-transfer-error">
-                      <X size={13} strokeWidth={2.8} />
-                    </span>
-                  ) : (
-                    <span className="top-notch-transfer-live">
-                      {transfer.direction === "receive" ? (
-                        <FileDown
-                          size={13}
-                          strokeWidth={2.2}
-                          className="top-notch-transfer-icon"
-                        />
-                      ) : (
-                        <FileUp
-                          size={13}
-                          strokeWidth={2.2}
-                          className="top-notch-transfer-icon"
-                        />
-                      )}
-                      <span className="top-notch-transfer-pct">
-                        {Math.round(transferPercent)}%
-                      </span>
-                    </span>
-                  )}
-                </>
-              )}
-            </span>
+            {notchLabel}
           </span>
+
+          {notchMode === "connectivity" && connectivityAlert && (
+            <span
+              className={`top-notch-connectivity${
+                connectivityAlert.connected ? " is-connected" : " is-disconnected"
+              }`}
+            >
+              <span className="top-notch-conn-icon" aria-hidden="true">
+                {connectivityAlert.kind === "bluetooth" ? (
+                  connectivityAlert.connected ? (
+                    <Bluetooth size={13} strokeWidth={2.3} />
+                  ) : (
+                    <BluetoothOff size={13} strokeWidth={2.3} />
+                  )
+                ) : connectivityAlert.connected ? (
+                  <Wifi size={13} strokeWidth={2.3} />
+                ) : (
+                  <WifiOff size={13} strokeWidth={2.3} />
+                )}
+              </span>
+              <span className="top-notch-marquee-viewport">
+                <span
+                  key={`${connectivityAlert.kind}-${connectivityAlert.connected}-${connectivityAlert.name}`}
+                  className="top-notch-marquee-track"
+                >
+                  <span className="top-notch-marquee-text">{connectivityText}</span>
+                  <span className="top-notch-marquee-text" aria-hidden="true">
+                    {connectivityText}
+                  </span>
+                </span>
+              </span>
+            </span>
+          )}
+
+          {notchMode !== "connectivity" && (
+            <>
+              <span
+                className={`top-notch-transfer-slot${
+                  notchMode === "transfer" ? " is-visible" : ""
+                }`}
+                aria-hidden={notchMode !== "transfer"}
+              >
+                <span className="top-notch-transfer-inner">
+                  {notchMode === "transfer" && transfer && (
+                    <>
+                      <span className="top-notch-transfer-sep" aria-hidden="true" />
+                      {transfer.status === "done" ? (
+                        <span className="top-notch-transfer-done">
+                          <Check size={13} strokeWidth={3} />
+                        </span>
+                      ) : transfer.status === "error" ? (
+                        <span className="top-notch-transfer-error">
+                          <X size={13} strokeWidth={2.8} />
+                        </span>
+                      ) : (
+                        <span className="top-notch-transfer-live">
+                          {transfer.direction === "receive" ? (
+                            <FileDown
+                              size={13}
+                              strokeWidth={2.2}
+                              className="top-notch-transfer-icon"
+                            />
+                          ) : (
+                            <FileUp
+                              size={13}
+                              strokeWidth={2.2}
+                              className="top-notch-transfer-icon"
+                            />
+                          )}
+                          <span className="top-notch-transfer-pct">
+                            {Math.round(transferPercent)}%
+                          </span>
+                        </span>
+                      )}
+                    </>
+                  )}
+                </span>
+              </span>
+
+              <span
+                className={`top-notch-charge-slot${
+                  notchMode === "charging" ? " is-visible" : ""
+                }${isChargingFull ? " is-full" : ""}`}
+                aria-hidden={notchMode !== "charging"}
+              >
+                <span className="top-notch-charge-inner">
+                  {notchMode === "charging" && (
+                    <>
+                      <span className="top-notch-transfer-sep" aria-hidden="true" />
+                      <span className="top-notch-charge-live">
+                        <Zap
+                          size={12}
+                          strokeWidth={2.5}
+                          fill="currentColor"
+                          className="top-notch-charge-icon"
+                        />
+                        <span className="top-notch-charge-pct">{chargingPercent}%</span>
+                      </span>
+                    </>
+                  )}
+                </span>
+              </span>
+            </>
+          )}
         </span>
       </button>
 
@@ -2580,14 +2845,29 @@ export function TopBar({
 
             <button
               type="button"
-              className={batteryClasses}
+              className={`${batteryClasses}${isFullCharging ? " is-full-charge-badge" : ""}`}
               onClick={() => openSystemUri("ms-settings:batterysaver")}
-              title={batteryTooltip}
-              aria-label={batteryTooltip}
+              title={isFullCharging ? "Battery 100% Full — Plugged in" : batteryTooltip}
+              aria-label={isFullCharging ? "Battery 100% Full — Plugged in" : batteryTooltip}
             >
-              <BatteryIcon size={16} strokeWidth={2} />
-              {battery.has_battery && (
-                <span className="battery-label">{battery.percentage}%</span>
+              {isFullCharging ? (
+                <>
+                  <Zap
+                    size={13}
+                    strokeWidth={2.4}
+                    fill="currentColor"
+                    className="full-charge-bolt"
+                    aria-hidden="true"
+                  />
+                  <span className="battery-label">100% Full</span>
+                </>
+              ) : (
+                <>
+                  <BatteryIcon size={16} strokeWidth={2} />
+                  {battery.has_battery && (
+                    <span className="battery-label">{battery.percentage}%</span>
+                  )}
+                </>
               )}
             </button>
           </div>

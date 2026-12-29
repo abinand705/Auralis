@@ -1797,6 +1797,195 @@ fn get_battery_status() -> BatteryStatus {
     }
 }
 
+#[derive(Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct BatteryStatusEvent {
+    percent: u8,
+    is_charging: bool,
+    is_full: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct ConnectivityEventPayload {
+    kind: &'static str,
+    connected: bool,
+    name: String,
+}
+
+#[cfg(target_os = "windows")]
+fn query_active_wifi_ssid() -> Option<String> {
+    let iface_out = run_hidden_command("netsh", &["wlan", "show", "interfaces"]).ok()?;
+    let iface_text = String::from_utf8_lossy(&iface_out.stdout);
+    let mut is_connected = false;
+
+    for line in iface_text.lines() {
+        let trimmed = line.trim();
+        if let Some((key, val)) = trimmed.split_once(':') {
+            let k = key.trim().to_lowercase();
+            let v = val.trim();
+            if k == "state" {
+                is_connected = v.eq_ignore_ascii_case("connected");
+            } else if k == "ssid" && is_connected && !v.is_empty() {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_active_wifi_ssid() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn query_connected_bt_names() -> std::collections::HashSet<String> {
+    let mut connected = std::collections::HashSet::new();
+    let ps_script = concat!(
+        "$ErrorActionPreference='SilentlyContinue'; ",
+        "$devs = Get-PnpDevice -Class Bluetooth -Status OK | ",
+        "Where-Object { $_.InstanceId -like 'BTHENUM\\DEV_*' -or $_.InstanceId -like 'BTHLE\\DEV_*' }; ",
+        "$out = @(); ",
+        "foreach ($d in $devs) { ",
+        "  $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'; ",
+        "  if ($p -and $p.Data -eq $true -and $d.FriendlyName) { $out += $d.FriendlyName.Trim() } ",
+        "}; ",
+        "$out | Select-Object -Unique | ConvertTo-Json -Compress"
+    );
+
+    let Ok(out) = run_hidden_command("powershell", &["-NoProfile", "-Command", ps_script]) else {
+        return connected;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        return connected;
+    }
+
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return connected;
+    };
+
+    let push_name = |raw: &str, set: &mut std::collections::HashSet<String>| {
+        let name = raw.trim();
+        if !name.is_empty() && !is_generic_bt_system_device(name) {
+            set.insert(name.to_string());
+        }
+    };
+
+    match json {
+        serde_json::Value::String(s) => push_name(&s, &mut connected),
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    push_name(s, &mut connected);
+                }
+            }
+        }
+        _ => {}
+    }
+
+    connected
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_connected_bt_names() -> std::collections::HashSet<String> {
+    std::collections::HashSet::new()
+}
+
+fn spawn_battery_monitor(app_handle: tauri::AppHandle) {
+    thread::spawn(move || {
+        let mut last: Option<BatteryStatusEvent> = None;
+
+        loop {
+            let status = get_battery_status();
+            let percent = if status.has_battery {
+                status.percentage.min(100)
+            } else {
+                0
+            };
+            let is_charging = status.has_battery && status.is_charging;
+            let event = BatteryStatusEvent {
+                percent,
+                is_charging,
+                is_full: status.has_battery && percent >= 100,
+            };
+
+            if last.as_ref() != Some(&event) {
+                let _ = app_handle.emit_to("main", "battery-status", event.clone());
+                last = Some(event);
+            }
+
+            thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
+fn spawn_connectivity_monitor(app_handle: tauri::AppHandle) {
+    thread::spawn(move || {
+        // Seed initial state silently so startup doesn't emit fake connect alerts.
+        let mut prev_wifi: Option<String> = query_active_wifi_ssid();
+        let mut prev_bt = query_connected_bt_names();
+
+        loop {
+            thread::sleep(Duration::from_secs(4));
+
+            // 1. Check Wi-Fi SSID transitions
+            let curr_wifi = query_active_wifi_ssid();
+            if curr_wifi != prev_wifi {
+                if let Some(old_ssid) = prev_wifi.take() {
+                    let _ = app_handle.emit_to(
+                        "main",
+                        "connectivity-event",
+                        ConnectivityEventPayload {
+                            kind: "wifi",
+                            connected: false,
+                            name: old_ssid,
+                        },
+                    );
+                }
+                if let Some(new_ssid) = curr_wifi.clone() {
+                    let _ = app_handle.emit_to(
+                        "main",
+                        "connectivity-event",
+                        ConnectivityEventPayload {
+                            kind: "wifi",
+                            connected: true,
+                            name: new_ssid,
+                        },
+                    );
+                }
+                prev_wifi = curr_wifi;
+            }
+
+            // 2. Check Bluetooth device connect/disconnect transitions
+            let curr_bt = query_connected_bt_names();
+            for name in curr_bt.difference(&prev_bt) {
+                let _ = app_handle.emit_to(
+                    "main",
+                    "connectivity-event",
+                    ConnectivityEventPayload {
+                        kind: "bluetooth",
+                        connected: true,
+                        name: name.clone(),
+                    },
+                );
+            }
+            for name in prev_bt.difference(&curr_bt) {
+                let _ = app_handle.emit_to(
+                    "main",
+                    "connectivity-event",
+                    ConnectivityEventPayload {
+                        kind: "bluetooth",
+                        connected: false,
+                        name: name.clone(),
+                    },
+                );
+            }
+            prev_bt = curr_bt;
+        }
+    });
+}
+
 #[tauri::command]
 async fn get_user_profile(state: State<'_, ProfileCacheState>) -> Result<UserProfile, String> {
     if let Ok(guard) = state.0.lock() {
@@ -3367,6 +3556,8 @@ pub fn run() {
 
             spawn_cursor_click_through_monitor(app.handle().clone(), monitor_state);
             spawn_fullscreen_monitor(app.handle().clone(), fullscreen_state);
+            spawn_battery_monitor(app.handle().clone());
+            spawn_connectivity_monitor(app.handle().clone());
             link_server::start_link_server(app.handle().clone(), link_setup_state);
 
             // Register global hotkey Ctrl+Shift+U gracefully (warn instead of panic on conflict).
