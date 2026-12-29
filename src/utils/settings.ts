@@ -110,15 +110,22 @@ export interface AuralisSettings {
   dropToPhoneEnabled: boolean;
   dropZoneHotkeyEnabled: boolean;
   autoOpenPhoneUrls: boolean;
+  receiveDir?: string;
   linkToken?: string;
   preferredPhoneIp: string;
   pairedPhone?: PairedPhone;
 
   // Desktop Widgets
+  widgetsEnabled: boolean;
   widgetsVisible: WidgetsVisibility;
   widgetDefaults: WidgetDefaults;
   widgetOverrides: Record<string, WidgetOverride>;
   weatherLocation: string;
+  weatherCity?: string;
+  weatherLat?: number;
+  weatherLon?: number;
+  weatherTimezone?: string;
+  weatherSource?: "manual" | "gps" | "ip";
 
   // Music Player
   music: MusicSettings;
@@ -127,7 +134,6 @@ export interface AuralisSettings {
   calendar: CalendarSettings;
 
   // System & Startup
-  showLaunchAnimation: boolean;
   launchOnStartup: boolean;
   hideInFullscreen: boolean;
 }
@@ -223,16 +229,17 @@ export const DEFAULT_SETTINGS: AuralisSettings = {
   autoOpenPhoneUrls: false,
   preferredPhoneIp: "",
 
+  widgetsEnabled: false,
   widgetsVisible: {
-    clock: true,
-    media: true,
-    weather: true,
-    upcoming: true,
-    system: true,
-    battery: true,
-    notes: true,
-    pomodoro: true,
-    quickLinks: true,
+    clock: false,
+    media: false,
+    weather: false,
+    upcoming: false,
+    system: false,
+    battery: false,
+    notes: false,
+    pomodoro: false,
+    quickLinks: false,
   },
   widgetDefaults: {
     globalShape: "scalloped",
@@ -256,7 +263,6 @@ export const DEFAULT_SETTINGS: AuralisSettings = {
     autoSync: true,
   },
 
-  showLaunchAnimation: true,
   launchOnStartup: false,
   hideInFullscreen: true,
 };
@@ -344,6 +350,10 @@ function mergeWithDefaults(raw: unknown): AuralisSettings {
       typeof candidate.autoOpenPhoneUrls === "boolean"
         ? candidate.autoOpenPhoneUrls
         : DEFAULT_SETTINGS.autoOpenPhoneUrls,
+    receiveDir:
+      typeof candidate.receiveDir === "string" && candidate.receiveDir.trim()
+        ? candidate.receiveDir.trim()
+        : undefined,
     linkToken:
       typeof candidate.linkToken === "string" && candidate.linkToken.trim()
         ? candidate.linkToken.trim()
@@ -383,6 +393,10 @@ function mergeWithDefaults(raw: unknown): AuralisSettings {
           }
         : undefined,
 
+    widgetsEnabled:
+      typeof candidate.widgetsEnabled === "boolean"
+        ? candidate.widgetsEnabled
+        : DEFAULT_SETTINGS.widgetsEnabled,
     widgetsVisible: {
       ...DEFAULT_SETTINGS.widgetsVisible,
       ...(candidate.widgetsVisible && typeof candidate.widgetsVisible === "object"
@@ -403,7 +417,33 @@ function mergeWithDefaults(raw: unknown): AuralisSettings {
     weatherLocation:
       typeof candidate.weatherLocation === "string" && candidate.weatherLocation.trim()
         ? candidate.weatherLocation.trim()
+        : typeof candidate.weatherCity === "string" && candidate.weatherCity.trim()
+        ? candidate.weatherCity.trim()
         : DEFAULT_SETTINGS.weatherLocation,
+    weatherCity:
+      typeof candidate.weatherCity === "string" && candidate.weatherCity.trim()
+        ? candidate.weatherCity.trim()
+        : typeof candidate.weatherLocation === "string" && candidate.weatherLocation.trim()
+        ? candidate.weatherLocation.trim()
+        : undefined,
+    weatherLat:
+      typeof candidate.weatherLat === "number" && Number.isFinite(candidate.weatherLat)
+        ? candidate.weatherLat
+        : undefined,
+    weatherLon:
+      typeof candidate.weatherLon === "number" && Number.isFinite(candidate.weatherLon)
+        ? candidate.weatherLon
+        : undefined,
+    weatherTimezone:
+      typeof candidate.weatherTimezone === "string" && candidate.weatherTimezone.trim()
+        ? candidate.weatherTimezone.trim()
+        : undefined,
+    weatherSource:
+      candidate.weatherSource === "manual" ||
+      candidate.weatherSource === "gps" ||
+      candidate.weatherSource === "ip"
+        ? candidate.weatherSource
+        : undefined,
 
     music: {
       provider:
@@ -451,10 +491,6 @@ function mergeWithDefaults(raw: unknown): AuralisSettings {
           : DEFAULT_SETTINGS.calendar.autoSync,
     },
 
-    showLaunchAnimation:
-      typeof candidate.showLaunchAnimation === "boolean"
-        ? candidate.showLaunchAnimation
-        : DEFAULT_SETTINGS.showLaunchAnimation,
     launchOnStartup:
       typeof candidate.launchOnStartup === "boolean"
         ? candidate.launchOnStartup

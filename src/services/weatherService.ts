@@ -54,7 +54,15 @@ export const MOCK_WEATHER: WeatherData = {
   source: "mock",
 };
 
-function normalizeLocationKey(location: string): string {
+export interface WeatherCoords {
+  latitude: number;
+  longitude: number;
+}
+
+function normalizeLocationKey(location: string, coords?: WeatherCoords): string {
+  if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+    return `${coords.latitude.toFixed(3)},${coords.longitude.toFixed(3)}`;
+  }
   return location.trim().toLowerCase() || DEFAULT_COORDS.location.toLowerCase();
 }
 
@@ -138,22 +146,37 @@ function mapWmoCode(code: number): { condition: WeatherCondition; label: string 
 export async function getWeather(
   useLive = true,
   locationName = DEFAULT_COORDS.location,
-  forceRefresh = false
+  forceRefresh = false,
+  explicitCoords?: WeatherCoords
 ): Promise<WeatherData> {
   if (!useLive) return { ...MOCK_WEATHER, location: locationName };
 
-  const locationKey = normalizeLocationKey(locationName);
+  const hasExplicitCoords = Boolean(
+    explicitCoords &&
+      Number.isFinite(explicitCoords.latitude) &&
+      Number.isFinite(explicitCoords.longitude)
+  );
+  const locationKey = normalizeLocationKey(
+    locationName,
+    hasExplicitCoords ? explicitCoords : undefined
+  );
   const cached = readCache(locationKey);
   if (
     cached &&
     !forceRefresh &&
     Date.now() - cached.timestamp < WEATHER_CACHE_TTL_MS
   ) {
-    return { ...cached.data, source: "cache" };
+    return { ...cached.data, location: locationName, source: "cache" };
   }
 
   try {
-    const coords = await resolveCoordsForLocation(locationName);
+    const coords = hasExplicitCoords && explicitCoords
+      ? {
+          latitude: explicitCoords.latitude,
+          longitude: explicitCoords.longitude,
+          location: locationName,
+        }
+      : await resolveCoordsForLocation(locationName);
     const url =
       `https://api.open-meteo.com/v1/forecast` +
       `?latitude=${coords.latitude}&longitude=${coords.longitude}` +

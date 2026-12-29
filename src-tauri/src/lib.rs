@@ -235,6 +235,28 @@ struct LocationResult {
     longitude: f64,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SystemAboutInfo {
+    app_version: String,
+    os_name: String,
+    arch: String,
+    hostname: String,
+    cpu_name: String,
+    total_ram_gb: f64,
+    webview_version: String,
+    link_server_running: bool,
+    link_server_port: u16,
+}
+
+#[derive(Serialize, Clone)]
+struct RealLocationResult {
+    lat: f64,
+    lon: f64,
+    city: String,
+    source: &'static str, // "gps" | "ip"
+}
+
 #[derive(Deserialize, Clone, Debug)]
 struct WidgetHitRect {
     x: f64,
@@ -2177,11 +2199,421 @@ fn lock_workstation() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_system_about_info(
+    app: tauri::AppHandle,
+    sys_state: State<'_, SystemMonitorState>,
+    link_state: State<'_, link_server::LinkServerState>,
+) -> SystemAboutInfo {
+    let app_version = app.package_info().version.to_string();
+    let arch = std::env::consts::ARCH.to_string();
+
+    let raw_os = System::long_os_version()
+        .or_else(System::os_version)
+        .unwrap_or_else(|| std::env::consts::OS.to_string());
+    let os_name = raw_os.trim().to_string();
+
+    let hostname = System::host_name()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .unwrap_or_else(|| "Unknown PC".to_string());
+
+    let (cpu_name, total_ram_gb) = {
+        let mut cpu = String::new();
+        let mut ram_gb = 0.0;
+        if let Ok(mut sys) = sys_state.0.lock() {
+            sys.refresh_memory();
+            if sys.cpus().is_empty() {
+                sys.refresh_cpu_all();
+            }
+            if let Some(first) = sys.cpus().first() {
+                cpu = shorten_cpu_name(first.brand());
+            }
+            ram_gb = ((sys.total_memory() as f64 / 1_073_741_824.0) * 10.0).round() / 10.0;
+        }
+        if cpu.is_empty() {
+            cpu = "Unknown CPU".to_string();
+        }
+        (cpu, ram_gb)
+    };
+
+    let webview_version = tauri::webview_version()
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "WebView2 Runtime".to_string());
+
+    let link_server_port = link_state.current_port();
+    let loopback = std::net::SocketAddr::from(([127, 0, 0, 1], link_server_port));
+    let link_server_running =
+        std::net::TcpStream::connect_timeout(&loopback, Duration::from_millis(80)).is_ok();
+
+    SystemAboutInfo {
+        app_version,
+        os_name,
+        arch,
+        hostname,
+        cpu_name,
+        total_ram_gb,
+        webview_version,
+        link_server_running,
+        link_server_port,
+    }
+}
+
+fn shorten_cpu_name(brand: &str) -> String {
+    let cleaned = brand
+        .replace("(R)", "")
+        .replace("(TM)", "")
+        .replace("CPU", "")
+        .replace("with Radeon Graphics", "")
+        .replace("12th Gen ", "")
+        .replace("13th Gen ", "")
+        .replace("14th Gen ", "");
+    let compact = cleaned
+        .split_whitespace()
+        .take(5)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = compact.split('@').next().unwrap_or(&compact).trim();
+    if trimmed.is_empty() {
+        brand.trim().to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[tauri::command]
+fn is_autostart_enabled() -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let out = run_hidden_command(
+            "reg",
+            &[
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "Auralis",
+            ],
+        );
+        return match out {
+            Ok(res) => Ok(res.status.success()),
+            Err(_) => Ok(false),
+        };
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        if enabled {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("Could not resolve executable path: {e}"))?;
+            let cmd_value = format!("\"{}\" --autostart", exe.to_string_lossy());
+            let out = run_hidden_command(
+                "reg",
+                &[
+                    "add",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "Auralis",
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    &cmd_value,
+                    "/f",
+                ],
+            )?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(if err.is_empty() {
+                    "Could not register Auralis for Windows startup.".to_string()
+                } else {
+                    err
+                });
+            }
+        } else {
+            let _ = run_hidden_command(
+                "reg",
+                &[
+                    "delete",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "Auralis",
+                    "/f",
+                ],
+            );
+        }
+        return is_autostart_enabled();
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        Err("Windows startup registration is only supported on Windows.".to_string())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn find_first_audio_in_music_dir() -> Option<std::path::PathBuf> {
+    let profile = std::env::var("USERPROFILE").ok()?;
+    let music_dir = std::path::PathBuf::from(profile).join("Music");
+    if !music_dir.is_dir() {
+        return None;
+    }
+
+    let is_audio = |p: &std::path::Path| -> bool {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .map(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "mp3" | "wav" | "m4a" | "flac"
+                )
+            })
+            .unwrap_or(false)
+    };
+
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&music_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && is_audio(&path) {
+                candidates.push(path);
+            } else if path.is_dir() {
+                if let Ok(sub) = std::fs::read_dir(&path) {
+                    for sub_entry in sub.flatten() {
+                        let sp = sub_entry.path();
+                        if sp.is_file() && is_audio(&sp) {
+                            candidates.push(sp);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    candidates.sort();
+    candidates.into_iter().next()
+}
+
+#[tauri::command]
+async fn play_fallback_media() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as SessionManager;
+        use windows::Win32::Foundation::S_OK;
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+        // 1. Priority 1: Resume any active or paused Windows SMTC media session.
+        let resumed = unsafe {
+            let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _guard = ComGuard(hr == S_OK || hr.0 == 1);
+
+            if let Ok(op) = SessionManager::RequestAsync() {
+                if let Ok(manager) = op.get() {
+                    if let Some(session) = pick_preferred_media_session(&manager)
+                        .or_else(|| {
+                            manager
+                                .GetSessions()
+                                .ok()
+                                .and_then(|list| list.into_iter().next())
+                        })
+                    {
+                        if let Ok(play_op) = session.TryPlayAsync() {
+                            if play_op.get().unwrap_or(false) {
+                                true
+                            } else if let Ok(tog_op) = session.TryTogglePlayPauseAsync() {
+                                tog_op.get().unwrap_or(false)
+                            } else {
+                                false
+                            }
+                        } else if let Ok(tog_op) = session.TryTogglePlayPauseAsync() {
+                            tog_op.get().unwrap_or(false)
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        };
+
+        if resumed {
+            return Ok("resumed".to_string());
+        }
+
+        // 2. Priority 2: Launch installed music app (Spotify desktop or Store URI / YouTube Music).
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let spotify_exe = std::path::PathBuf::from(&appdata)
+                .join("Spotify")
+                .join("Spotify.exe");
+            if spotify_exe.exists() {
+                if std::process::Command::new(&spotify_exe)
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .is_ok()
+                {
+                    return Ok("launched:Spotify".to_string());
+                }
+            }
+        }
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            let ytm_exe = std::path::PathBuf::from(&local_app)
+                .join("Programs")
+                .join("youtube-music")
+                .join("YouTube Music.exe");
+            if ytm_exe.exists() {
+                if std::process::Command::new(&ytm_exe)
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .is_ok()
+                {
+                    return Ok("launched:YouTube Music".to_string());
+                }
+            }
+        }
+
+        // Check if Spotify URI scheme is registered (Microsoft Store Spotify).
+        if let Ok(reg) = run_hidden_command("reg", &["query", r"HKCR\spotify"]) {
+            if reg.status.success() && shell_execute_open("spotify:").is_ok() {
+                return Ok("launched:Spotify".to_string());
+            }
+        }
+
+        // 3. Priority 3: Local audio file inside user's Music folder.
+        if let Some(track_path) = find_first_audio_in_music_dir() {
+            let name = track_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("local audio")
+                .to_string();
+            let path_str = track_path.to_string_lossy().to_string();
+            if shell_execute_open(&path_str).is_ok() {
+                return Ok(format!("local:{name}"));
+            }
+        }
+
+        return Ok("none".to_string());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok("none".to_string())
+    }
+}
+
+#[tauri::command]
+fn set_widgets_window_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    if let Some(widgets) = app.get_webview_window("widgets") {
+        if visible {
+            let _ = widgets.show();
+            let _ = widgets.set_always_on_top(false);
+            let _ = widgets.set_always_on_bottom(true);
+            #[cfg(target_os = "windows")]
+            pin_widgets_to_desktop(&widgets);
+        } else {
+            let _ = widgets.set_ignore_cursor_events(true);
+            let _ = widgets.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn pick_receive_folder() -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let selected = tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
+            let ps_script = concat!(
+                "Add-Type -AssemblyName System.Windows.Forms; ",
+                "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; ",
+                "$dlg.Description = 'Select folder for received files'; ",
+                "$dlg.ShowNewFolderButton = $true; ",
+                "if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
+                "  Write-Output $dlg.SelectedPath ",
+                "}"
+            );
+            let out = run_hidden_command("powershell", &["-NoProfile", "-STA", "-Command", ps_script])?;
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if path.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(path))
+            }
+        })
+        .await
+        .map_err(|e| format!("Folder picker failed: {e}"))??;
+        return Ok(selected);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Folder picker is only supported on Windows.".to_string())
+    }
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err("Only http/https URLs are supported.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        shell_execute_open(trimmed)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        open_url_windows(trimmed)
+    }
+}
+
+#[tauri::command]
+fn open_app_data_folder(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .or_else(|_| app.path().app_local_data_dir())
+        .map_err(|e| format!("Could not resolve app data directory: {e}"))?;
+
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create app data directory: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dir;
+        Err("Open App Data Folder is only supported on Windows.".to_string())
+    }
+}
+
+#[tauri::command]
 fn open_system_uri(uri: String) -> Result<(), String> {
     let trimmed = uri.trim();
     let allowed = trimmed.starts_with("ms-settings:")
         || trimmed.starts_with("ms-phone:")
+        || trimmed.starts_with("mailto:")
         || trimmed.starts_with("spotify:")
+        || trimmed.starts_with("https://github.com/abinand705")
         || trimmed.starts_with("https://open.spotify.com/")
         || trimmed.starts_with("https://soundcloud.com/")
         || trimmed.starts_with("https://music.youtube.com/")
@@ -2509,61 +2941,148 @@ fn open_search_result(path: String) -> Result<(), String> {
     }
 }
 
+async fn reverse_geocode_nominatim(
+    client: &reqwest::Client,
+    lat: f64,
+    lon: f64,
+) -> Option<String> {
+    let url = format!(
+        "https://nominatim.openstreetmap.org/reverse?format=json&lat={lat:.6}&lon={lon:.6}&zoom=14&addressdetails=1"
+    );
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body = resp.text().await.ok()?;
+    let json = serde_json::from_str::<serde_json::Value>(&body).ok()?;
+    let addr = json.get("address")?;
+
+    let pick = ["town", "city", "suburb", "village", "municipality", "county"]
+        .iter()
+        .find_map(|key| {
+            addr.get(*key)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        });
+
+    pick.map(|s| s.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn query_windows_geocoordinate() -> Option<(f64, f64)> {
+    // Uses Windows Location Services via .NET GeoCoordinateWatcher without visible console windows.
+    let ps_script = concat!(
+        "$ErrorActionPreference='SilentlyContinue'; ",
+        "Add-Type -AssemblyName System.Device; ",
+        "$w = New-Object System.Device.Location.GeoCoordinateWatcher([System.Device.Location.GeoPositionAccuracy]::High); ",
+        "$w.Start(); ",
+        "$deadline = (Get-Date).AddSeconds(10); ",
+        "while (($w.Status -ne 'Ready') -and ($w.Permission -ne 'Denied') -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 150 }; ",
+        "$coord = $w.Position.Location; ",
+        "$w.Stop(); ",
+        "$w.Dispose(); ",
+        "if ($coord -and (-not $coord.IsUnknown)) { ",
+        "  @{ lat = $coord.Latitude; lon = $coord.Longitude } | ConvertTo-Json -Compress ",
+        "}"
+    );
+
+    let out = run_hidden_command("powershell", &["-NoProfile", "-Command", ps_script]).ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+
+    let json = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let lat = json.get("lat").and_then(|v| v.as_f64())?;
+    let lon = json.get("lon").and_then(|v| v.as_f64())?;
+    if !lat.is_finite() || !lon.is_finite() || (lat == 0.0 && lon == 0.0) {
+        return None;
+    }
+    Some((lat, lon))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_windows_geocoordinate() -> Option<(f64, f64)> {
+    None
+}
+
 #[tauri::command]
-async fn fetch_current_location() -> Result<LocationResult, String> {
+async fn get_real_location(
+    lat: Option<f64>,
+    lon: Option<f64>,
+) -> Result<RealLocationResult, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
-        .user_agent("Auralis/0.1")
+        .user_agent("AuralisDesktop/0.1.0")
         .build()
         .map_err(|e| format!("Network client error: {e}"))?;
 
-    // Primary: ipwho.is (HTTPS, free, no API key required).
-    if let Ok(resp) = client.get("https://ipwho.is/").send().await {
+    // 1. Native coordinates (passed from WebView2 Geolocation or queried via Windows Location Services).
+    let native_coords = match (lat, lon) {
+        (Some(la), Some(lo))
+            if la.is_finite() && lo.is_finite() && (la.abs() > 0.0001 || lo.abs() > 0.0001) =>
+        {
+            Some((la, lo))
+        }
+        _ => tokio::task::spawn_blocking(query_windows_geocoordinate)
+            .await
+            .ok()
+            .flatten(),
+    };
+
+    if let Some((gps_lat, gps_lon)) = native_coords {
+        let city = reverse_geocode_nominatim(&client, gps_lat, gps_lon)
+            .await
+            .unwrap_or_else(|| format!("{gps_lat:.2}, {gps_lon:.2}"));
+
+        return Ok(RealLocationResult {
+            lat: gps_lat,
+            lon: gps_lon,
+            city,
+            source: "gps",
+        });
+    }
+
+    // 2. Fallback — IP geolocation (only when Windows Location is off/denied/unavailable).
+    if let Ok(resp) = client.get("https://ipapi.co/json/").send().await {
         if resp.status().is_success() {
             if let Ok(body) = resp.text().await {
                 if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
-                    let success = json
-                        .get("success")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(true);
-                    if success {
-                        let city_raw = json
-                            .get("city")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        let region_code = json
-                            .get("region_code")
-                            .and_then(|v| v.as_str())
-                            .or_else(|| json.get("country_code").and_then(|v| v.as_str()))
-                            .unwrap_or("")
-                            .trim();
-                        let lat = json.get("latitude").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        let lon = json
-                            .get("longitude")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(0.0);
-                        if !city_raw.is_empty() {
-                            let formatted = if !region_code.is_empty() {
-                                format!("{city_raw}, {region_code}")
-                            } else {
-                                city_raw.to_string()
-                            };
-                            return Ok(LocationResult {
-                                city: formatted,
-                                latitude: lat,
-                                longitude: lon,
-                            });
-                        }
+                    let city_raw = json
+                        .get("city")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let region_code = json
+                        .get("region_code")
+                        .and_then(|v| v.as_str())
+                        .or_else(|| json.get("country_code").and_then(|v| v.as_str()))
+                        .unwrap_or("")
+                        .trim();
+                    let ip_lat = json.get("latitude").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let ip_lon = json.get("longitude").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    if !city_raw.is_empty() && (ip_lat != 0.0 || ip_lon != 0.0) {
+                        let formatted = if !region_code.is_empty() {
+                            format!("{city_raw}, {region_code}")
+                        } else {
+                            city_raw.to_string()
+                        };
+                        return Ok(RealLocationResult {
+                            lat: ip_lat,
+                            lon: ip_lon,
+                            city: formatted,
+                            source: "ip",
+                        });
                     }
                 }
             }
         }
     }
 
-    // Fallback: ipapi.co (HTTPS, free JSON lookup).
+    // Secondary IP fallback: ipwho.is.
     let resp = client
-        .get("https://ipapi.co/json/")
+        .get("https://ipwho.is/")
         .send()
         .await
         .map_err(|e| format!("Could not reach location service: {e}"))?;
@@ -2579,6 +3098,13 @@ async fn fetch_current_location() -> Result<LocationResult, String> {
         .map_err(|e| format!("Failed reading location response: {e}"))?;
     let json = serde_json::from_str::<serde_json::Value>(&body)
         .map_err(|_| "Invalid location response.".to_string())?;
+    if !json
+        .get("success")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+    {
+        return Err("Location service returned an unsuccessful response.".to_string());
+    }
     let city_raw = json
         .get("city")
         .and_then(|v| v.as_str())
@@ -2593,22 +3119,29 @@ async fn fetch_current_location() -> Result<LocationResult, String> {
         .or_else(|| json.get("country_code").and_then(|v| v.as_str()))
         .unwrap_or("")
         .trim();
-    let lat = json.get("latitude").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let lon = json
-        .get("longitude")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0);
-
+    let ip_lat = json.get("latitude").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let ip_lon = json.get("longitude").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let formatted = if !region_code.is_empty() {
         format!("{city_raw}, {region_code}")
     } else {
         city_raw.to_string()
     };
 
-    Ok(LocationResult {
+    Ok(RealLocationResult {
+        lat: ip_lat,
+        lon: ip_lon,
         city: formatted,
-        latitude: lat,
-        longitude: lon,
+        source: "ip",
+    })
+}
+
+#[tauri::command]
+async fn fetch_current_location() -> Result<LocationResult, String> {
+    let result = get_real_location(None, None).await?;
+    Ok(LocationResult {
+        city: result.city,
+        latitude: result.lat,
+        longitude: result.lon,
     })
 }
 
@@ -3430,7 +3963,10 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // Only focus an existing window if the second launch wasn't a silent autostart.
-            if !args.iter().any(|arg| arg == "--silent") {
+            if !args
+                .iter()
+                .any(|arg| arg == "--silent" || arg == "--autostart")
+            {
                 if let Some(window) = app.get_webview_window("settings") {
                     let _ = window.unminimize();
                     let _ = window.show();
@@ -3475,6 +4011,14 @@ pub fn run() {
         .manage(overlay_state)
         .invoke_handler(tauri::generate_handler![
             get_system_stats,
+            get_system_about_info,
+            is_autostart_enabled,
+            set_autostart_enabled,
+            play_fallback_media,
+            open_app_data_folder,
+            open_external_url,
+            pick_receive_folder,
+            set_widgets_window_visible,
             get_battery_status,
             get_volume_status,
             set_volume,
@@ -3490,6 +4034,7 @@ pub fn run() {
             get_notifications,
             fetch_calendar_events,
             fetch_current_location,
+            get_real_location,
             search_system,
             open_search_result,
             dropzone::discover_localsend_devices,
@@ -3501,6 +4046,9 @@ pub fn run() {
             link_server::get_link_status,
             link_server::regenerate_link_token,
             link_server::set_link_auto_open_urls,
+            link_server::set_receive_dir,
+            link_server::get_default_receive_dir,
+            link_server::get_download_app_qr,
             link_server::open_received_url,
             read_clipboard_text,
             set_dropzone_state,
@@ -3548,8 +4096,9 @@ pub fn run() {
                 }
                 let _ = widgets.set_always_on_top(false);
                 let _ = widgets.set_always_on_bottom(true);
-                // Click-through by default so desktop icons/folders outside widgets stay usable.
+                // Start hidden & click-through until the user enables widgets in Settings.
                 let _ = widgets.set_ignore_cursor_events(true);
+                let _ = widgets.hide();
                 #[cfg(target_os = "windows")]
                 pin_widgets_to_desktop(&widgets);
             }

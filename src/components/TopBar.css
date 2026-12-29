@@ -177,6 +177,32 @@
   color: var(--text-primary);
 }
 
+.notif-clear-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--glass-border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.notif-clear-all-btn:hover {
+  color: #ff5c5c;
+  border-color: rgba(255, 92, 92, 0.35);
+  background: rgba(255, 92, 92, 0.12);
+}
+
 [data-theme="dark"] .tray-btn.is-full-charge-badge {
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;

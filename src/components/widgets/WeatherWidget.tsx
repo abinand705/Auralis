@@ -33,11 +33,15 @@ const CONDITION_ICONS: Record<WeatherCondition, LucideIcon> = {
 
 export interface WeatherWidgetProps {
   location?: string;
+  latitude?: number;
+  longitude?: number;
   shape?: WidgetShapeId;
 }
 
 export function WeatherWidget({
   location = DEFAULT_COORDS.location,
+  latitude,
+  longitude,
   shape = "scalloped",
 }: WeatherWidgetProps) {
   const [weather, setWeather] = useState<WeatherData>({
@@ -47,22 +51,29 @@ export function WeatherWidget({
 
   useEffect(() => {
     let active = true;
+    const coords =
+      typeof latitude === "number" &&
+      Number.isFinite(latitude) &&
+      typeof longitude === "number" &&
+      Number.isFinite(longitude)
+        ? { latitude, longitude }
+        : undefined;
 
-    const loadWeather = async () => {
-      const data = await getWeather(true, location);
-      if (active) setWeather(data);
+    const loadWeather = async (forceRefresh = false) => {
+      const data = await getWeather(true, location, forceRefresh, coords);
+      if (active) setWeather({ ...data, location });
     };
 
-    void loadWeather();
+    void loadWeather(false);
     const timer = window.setInterval(() => {
-      void loadWeather();
+      void loadWeather(false);
     }, WEATHER_REFRESH_MS);
 
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [location]);
+  }, [location, latitude, longitude]);
 
   const CurrentIcon = CONDITION_ICONS[weather.condition];
 

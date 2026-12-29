@@ -58,6 +58,29 @@ export function App() {
     });
   }, [windowLabel, settings.autoOpenPhoneUrls]);
 
+  // Keep custom receive folder synced to Rust Link server.
+  useEffect(() => {
+    if (windowLabel !== "main") return;
+    void invoke("set_receive_dir", {
+      path: settings.receiveDir ?? "",
+    }).catch(() => {
+      // Running outside Tauri.
+    });
+  }, [windowLabel, settings.receiveDir]);
+
+  // Keep widgets window hidden unless explicitly enabled with at least one widget active.
+  useEffect(() => {
+    if (windowLabel !== "main") return;
+    const anyVisible =
+      settings.widgetsEnabled &&
+      Object.values(settings.widgetsVisible).some(Boolean);
+    void invoke("set_widgets_window_visible", {
+      visible: anyVisible,
+    }).catch(() => {
+      // Running outside Tauri.
+    });
+  }, [windowLabel, settings.widgetsEnabled, settings.widgetsVisible]);
+
   const handleSearch = (query: string) => {
     // Ready to wire up to Tauri backend commands (apps, files, web search).
     console.info("[Auralis Search]", query);
@@ -103,7 +126,6 @@ export function App() {
         preferredPhoneIp={settings.pairedPhone?.ip || settings.preferredPhoneIp}
         pairedPhone={settings.pairedPhone}
         music={settings.music}
-        showLaunchAnimation={settings.showLaunchAnimation}
       />
     </main>
   );

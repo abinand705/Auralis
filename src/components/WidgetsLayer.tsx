@@ -6,8 +6,7 @@ import type {
 } from "react";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { MoveDiagonal2, RotateCcw } from "lucide-react";
-import { SplashScreen, shouldPlayLaunchAnimation } from "./SplashScreen";
+import { MoveDiagonal2, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { BatteryWidget } from "./widgets/BatteryWidget";
 import { ClockWidget } from "./widgets/ClockWidget";
 import { MediaWidget } from "./widgets/MediaWidget";
@@ -66,24 +65,21 @@ export function WidgetsLayer({
   onUpdateSettings,
   resolvedTheme = "light",
 }: WidgetsLayerProps) {
-  const { widgetsVisible, weatherLocation, music, calendar, showLaunchAnimation } = settings;
+  const {
+    widgetsEnabled,
+    widgetsVisible,
+    weatherLocation,
+    music,
+    calendar,
+  } = settings;
+  const anyWidgetVisible =
+    widgetsEnabled && WIDGET_IDS.some((id) => widgetsVisible[id]);
   const { layout, editMode, updateWidgetRect, setEditMode } = useWidgetLayout(true);
 
-  const [isLaunchEntering, setIsLaunchEntering] = useState<boolean>(() =>
-    shouldPlayLaunchAnimation(showLaunchAnimation)
-  );
   const [activeId, setActiveId] = useState<WidgetId | null>(null);
   const [liveRect, setLiveRect] = useState<WidgetRect | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const dragRef = useRef<DragState | null>(null);
-
-  useEffect(() => {
-    if (!isLaunchEntering) return;
-    const timer = window.setTimeout(() => {
-      setIsLaunchEntering(false);
-    }, 1800);
-    return () => window.clearTimeout(timer);
-  }, [isLaunchEntering]);
 
   // Dismiss context menu on Escape or click outside.
   useEffect(() => {
@@ -103,6 +99,15 @@ export function WidgetsLayer({
   // Sync visible widget rects to Rust for 50ms Win32 click-through hit-testing.
   useEffect(() => {
     const syncHitRegions = () => {
+      if (!anyWidgetVisible) {
+        void invoke("update_widgets_hit_regions", {
+          rects: [],
+          editMode: false,
+        }).catch(() => {});
+        void invoke("set_widgets_window_visible", { visible: false }).catch(() => {});
+        return;
+      }
+
       const visibleIds = WIDGET_IDS.filter((id) => widgetsVisible[id]);
 
       const rects = visibleIds.map((id) => {
@@ -119,11 +124,12 @@ export function WidgetsLayer({
         rects.push({
           x: contextMenu.x,
           y: contextMenu.y,
-          width: 224,
-          height: 230,
+          width: 232,
+          height: 312,
         });
       }
 
+      void invoke("set_widgets_window_visible", { visible: true }).catch(() => {});
       void invoke("update_widgets_hit_regions", {
         rects,
         editMode: editMode || Boolean(contextMenu),
@@ -135,7 +141,7 @@ export function WidgetsLayer({
     syncHitRegions();
     window.addEventListener("resize", syncHitRegions);
     return () => window.removeEventListener("resize", syncHitRegions);
-  }, [activeId, contextMenu, editMode, layout, liveRect, widgetsVisible]);
+  }, [activeId, anyWidgetVisible, contextMenu, editMode, layout, liveRect, widgetsVisible]);
 
   const applyShapeOverride = (id: WidgetId, shape: WidgetShapeId | null) => {
     if (!onUpdateSettings) return;
@@ -249,12 +255,29 @@ export function WidgetsLayer({
     setLiveRect(null);
   };
 
-  const handleContextMenu = (event: ReactMouseEvent<HTMLElement>, id: WidgetId) => {
+  const handleRemoveWidget = (id: WidgetId) => {
+    setContextMenu(null);
     if (!onUpdateSettings) return;
+    onUpdateSettings((prev) => ({
+      ...prev,
+      widgetsVisible: {
+        ...prev.widgetsVisible,
+        [id]: false,
+      },
+    }));
+  };
+
+  const handleEditWidget = () => {
+    if (!editMode) {
+      setEditMode(true);
+    }
+  };
+
+  const handleContextMenu = (event: ReactMouseEvent<HTMLElement>, id: WidgetId) => {
     event.preventDefault();
     event.stopPropagation();
-    const maxX = Math.max(8, (window.innerWidth || 1440) - 236);
-    const maxY = Math.max(8, (window.innerHeight || 720) - 240);
+    const maxX = Math.max(8, (window.innerWidth || 1440) - 244);
+    const maxY = Math.max(8, (window.innerHeight || 720) - 320);
     setContextMenu({
       id,
       x: Math.min(maxX, Math.max(8, event.clientX)),
@@ -280,7 +303,14 @@ export function WidgetsLayer({
     {
       id: "weather",
       visible: widgetsVisible.weather,
-      node: <WeatherWidget location={weatherLocation} shape={shapeFor("weather")} />,
+      node: (
+        <WeatherWidget
+          location={settings.weatherCity || weatherLocation}
+          latitude={settings.weatherLat}
+          longitude={settings.weatherLon}
+          shape={shapeFor("weather")}
+        />
+      ),
     },
     {
       id: "upcoming",
@@ -314,13 +344,15 @@ export function WidgetsLayer({
     },
   ];
 
+  if (!anyWidgetVisible) {
+    return null;
+  }
+
   return (
     <div
       className={`widgets-canvas${editMode ? " is-editing" : ""}`}
       aria-label="Auralis desktop widgets"
     >
-      <SplashScreen enabled={showLaunchAnimation} />
-
       {editMode && (
         <div className="widgets-edit-banner m3-glass" role="status">
           <span>Widget Edit Mode — Drag to move • Corner to resize • Pick shape &amp; size</span>
@@ -334,7 +366,7 @@ export function WidgetsLayer({
         </div>
       )}
 
-      {widgetItems.map(({ id, visible, node }, index) => {
+      {widgetItems.map(({ id, visible, node }) => {
         if (!visible) return null;
         const rect = activeId === id && liveRect ? liveRect : layout[id];
         const isInteracting = activeId === id;
@@ -347,15 +379,12 @@ export function WidgetsLayer({
           top: `${rect.y}px`,
           width: `${rect.width}px`,
           height: `${rect.height}px`,
-          ...(isLaunchEntering ? { "--launch-delay": `${index * 45}ms` } : {}),
         } as CSSProperties;
 
         return (
           <div
             key={id}
-            className={`widget-frame${isInteracting ? " is-interacting" : ""}${
-              isLaunchEntering ? " is-launch-entering" : ""
-            }`}
+            className={`widget-frame${isInteracting ? " is-interacting" : ""}`}
             style={frameStyle}
             onContextMenu={(e) => handleContextMenu(e, id)}
           >
@@ -464,6 +493,27 @@ export function WidgetsLayer({
                 <RotateCcw size={11} strokeWidth={2.3} />
               </button>
             )}
+          </div>
+
+          <div className="widget-ctx-actions">
+            <button
+              type="button"
+              className="widget-ctx-action"
+              onClick={handleEditWidget}
+              role="menuitem"
+            >
+              <Pencil size={13} strokeWidth={2.2} aria-hidden="true" />
+              <span>{editMode ? "Editing Active" : "Edit Widget"}</span>
+            </button>
+            <button
+              type="button"
+              className="widget-ctx-action is-danger"
+              onClick={() => handleRemoveWidget(contextMenu.id)}
+              role="menuitem"
+            >
+              <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+              <span>Remove Widget</span>
+            </button>
           </div>
 
           <div className="widget-ctx-label">Shape</div>

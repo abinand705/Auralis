@@ -2009,6 +2009,45 @@
   padding: 0 2px;
 }
 
+.widget-ctx-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--divider-color);
+}
+
+.widget-ctx-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.widget-ctx-action:hover {
+  background: var(--accent-mint);
+  color: var(--accent-mint-text);
+}
+
+.widget-ctx-action.is-danger:hover {
+  background: rgba(255, 92, 92, 0.16);
+  color: #ff5c5c;
+}
+
 .widget-ctx-shapes {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

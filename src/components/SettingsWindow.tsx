@@ -5,8 +5,11 @@ import { emit, listen } from "@tauri-apps/api/event";
 import {
   Calendar,
   Check,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  FolderOpen,
   Info,
   LayoutGrid,
   Loader2,
@@ -16,7 +19,6 @@ import {
   Music,
   Palette,
   PanelTop,
-  Power,
   RefreshCw,
   RotateCcw,
   Shield,
@@ -26,6 +28,11 @@ import {
 } from "lucide-react";
 import { ORGANIC_PATHS } from "./widgets/organicShapes";
 import { WIDGET_SHAPE_SVG_PATHS } from "./WidgetShape";
+import {
+  WeatherCityAutocomplete,
+  type GeocodingCityResult,
+} from "./WeatherCityAutocomplete";
+import { AboutSection } from "./AboutSection";
 import { SHELL_EVENTS, type ThemeMode } from "../types/shell";
 import {
   ACCENT_SWATCHES,
@@ -124,10 +131,11 @@ function readCalendarSyncStatus(icsUrl: string): string {
   return "Ready to sync";
 }
 
-interface LocationResult {
+interface RealLocationResult {
+  lat: number;
+  lon: number;
   city: string;
-  latitude: number;
-  longitude: number;
+  source: "gps" | "ip";
 }
 
 const WIDGET_TOGGLES: Array<{
@@ -495,10 +503,14 @@ export function SettingsWindow({
   onSetThemeMode,
 }: SettingsWindowProps) {
   const [section, setSection] = useState<SettingsSection>("appearance");
-  const [locationDraft, setLocationDraft] = useState(settings.weatherLocation);
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [locationDraft, setLocationDraft] = useState(
+    settings.weatherCity || settings.weatherLocation
+  );
   const [isLocating, setIsLocating] = useState(false);
-  const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [locationStatus, setLocationStatus] = useState<{
+    text: string;
+    source?: "gps" | "ip";
+  } | null>(null);
   const [phoneIpDraft, setPhoneIpDraft] = useState(settings.preferredPhoneIp);
   const [phoneIpSaved, setPhoneIpSaved] = useState(false);
   const [isScanningLan, setIsScanningLan] = useState(false);
@@ -510,6 +522,11 @@ export function SettingsWindow({
   const [linkConnected, setLinkConnected] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [isRotatingToken, setIsRotatingToken] = useState(false);
+  const [downloadAppQr, setDownloadAppQr] = useState<string | null>(null);
+  const [defaultReceiveDir, setDefaultReceiveDir] = useState<string>("Downloads\\Auralis");
+  const [receiveDirNotice, setReceiveDirNotice] = useState<string | null>(null);
+  const [autostartError, setAutostartError] = useState<string | null>(null);
+  const [isUpdatingAutostart, setIsUpdatingAutostart] = useState(false);
   const [musicDraft, setMusicDraft] = useState(settings.music);
   const [musicSaved, setMusicSaved] = useState(false);
   const [calendarDraft, setCalendarDraft] = useState(settings.calendar);
@@ -573,9 +590,84 @@ export function SettingsWindow({
     setConfirmLayoutReset(false);
   };
 
+  // Sync Launch on Startup toggle with the real Windows Registry Run entry.
   useEffect(() => {
-    setLocationDraft(settings.weatherLocation);
-  }, [settings.weatherLocation]);
+    let active = true;
+    void invoke<boolean>("is_autostart_enabled")
+      .then((enabled) => {
+        if (active && enabled !== settings.launchOnStartup) {
+          onUpdateSettings({ launchOnStartup: enabled });
+        }
+      })
+      .catch(() => {
+        // Running outside Tauri.
+      });
+    return () => {
+      active = false;
+    };
+    // Run on mount to reflect the live OS state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleToggleAutostart = async (next: boolean) => {
+    setAutostartError(null);
+    setIsUpdatingAutostart(true);
+    try {
+      const verified = await invoke<boolean>("set_autostart_enabled", {
+        enabled: next,
+      });
+      onUpdateSettings({ launchOnStartup: verified });
+    } catch (err) {
+      const msg =
+        typeof err === "string"
+          ? err
+          : "Could not update Windows startup setting.";
+      setAutostartError(msg);
+      // Revert to actual OS state.
+      void invoke<boolean>("is_autostart_enabled")
+        .then((actual) => onUpdateSettings({ launchOnStartup: actual }))
+        .catch(() => {});
+    } finally {
+      setIsUpdatingAutostart(false);
+    }
+  };
+
+  const handleChooseReceiveFolder = async () => {
+    setReceiveDirNotice(null);
+    try {
+      const picked = await invoke<string | null>("pick_receive_folder");
+      if (!picked) return;
+      const saved = await invoke<string>("set_receive_dir", { path: picked });
+      onUpdateSettings({ receiveDir: saved });
+      setReceiveDirNotice("Save folder updated");
+      window.setTimeout(() => setReceiveDirNotice(null), 2200);
+    } catch (err) {
+      setReceiveDirNotice(typeof err === "string" ? err : "Could not select folder.");
+    }
+  };
+
+  const handleResetReceiveFolder = async () => {
+    setReceiveDirNotice(null);
+    try {
+      await invoke<string>("set_receive_dir", { path: "" });
+      onUpdateSettings({ receiveDir: undefined });
+      setReceiveDirNotice("Reset to default Downloads\\Auralis");
+      window.setTimeout(() => setReceiveDirNotice(null), 2200);
+    } catch {
+      onUpdateSettings({ receiveDir: undefined });
+    }
+  };
+
+  const handleDownloadMobileApp = () => {
+    const url = "https://abinandes.vercel.app/";
+    void invoke("open_external_url", { url }).catch(() => {
+      window.open(url, "_blank", "noopener,noreferrer");
+    });
+  };
+
+  useEffect(() => {
+    setLocationDraft(settings.weatherCity || settings.weatherLocation);
+  }, [settings.weatherCity, settings.weatherLocation]);
 
   useEffect(() => {
     setPhoneIpDraft(settings.preferredPhoneIp);
@@ -604,6 +696,18 @@ export function SettingsWindow({
     void invoke<{ connected: boolean }>("get_link_status")
       .then((st) => {
         if (active) setLinkConnected(st.connected);
+      })
+      .catch(() => {});
+
+    void invoke<string>("get_download_app_qr")
+      .then((svg) => {
+        if (active) setDownloadAppQr(svg);
+      })
+      .catch(() => {});
+
+    void invoke<string>("get_default_receive_dir")
+      .then((dir) => {
+        if (active && dir) setDefaultReceiveDir(dir);
       })
       .catch(() => {});
 
@@ -742,9 +846,32 @@ export function SettingsWindow({
     const trimmed = locationDraft.trim();
     if (!trimmed) return;
     setLocationStatus(null);
-    onUpdateSettings({ weatherLocation: trimmed });
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 1800);
+    // Clear saved coordinates so the Weather widget geocodes the manually typed city.
+    onUpdateSettings({
+      weatherLocation: trimmed,
+      weatherCity: trimmed,
+      weatherLat: undefined,
+      weatherLon: undefined,
+      weatherTimezone: undefined,
+      weatherSource: "manual",
+    });
+  };
+
+  const handleSelectCity = (item: GeocodingCityResult) => {
+    const label = item.admin1 ? `${item.name}, ${item.admin1}` : item.name;
+    setLocationDraft(label);
+    onUpdateSettings({
+      weatherLocation: label,
+      weatherCity: label,
+      weatherLat: item.latitude,
+      weatherLon: item.longitude,
+      weatherTimezone: item.timezone,
+      weatherSource: "manual",
+    });
+    setLocationStatus({
+      text: `Coordinates locked: ${item.latitude.toFixed(2)}, ${item.longitude.toFixed(2)}`,
+      source: "gps",
+    });
   };
 
   const handleSavePhoneIp = (event: FormEvent<HTMLFormElement>) => {
@@ -847,16 +974,54 @@ export function SettingsWindow({
     setIsLocating(true);
     setLocationStatus(null);
     try {
-      const result = await invoke<LocationResult>("fetch_current_location");
+      // Try native WebView2 Geolocation (Windows Location Services) first, strictly manual-only.
+      let nativeLat: number | null = null;
+      let nativeLon: number | null = null;
+      if (typeof navigator !== "undefined" && navigator.geolocation) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 10000,
+              maximumAge: 0,
+            });
+          });
+          nativeLat = pos.coords.latitude;
+          nativeLon = pos.coords.longitude;
+        } catch {
+          // Fall through to Rust Windows GeoCoordinateWatcher / IP fallback.
+        }
+      }
+
+      const result = await invoke<RealLocationResult>("get_real_location", {
+        lat: nativeLat,
+        lon: nativeLon,
+      });
       const city = result.city.trim();
       if (!city) {
         throw new Error("Could not determine city name.");
       }
+
       setLocationDraft(city);
-      onUpdateSettings({ weatherLocation: city });
-      setLocationStatus(`Detected: ${city}`);
-      setSavedNotice(true);
-      window.setTimeout(() => setSavedNotice(false), 1800);
+      onUpdateSettings({
+        weatherLocation: city,
+        weatherCity: city,
+        weatherLat: result.lat,
+        weatherLon: result.lon,
+        weatherSource: result.source,
+      });
+
+      if (result.source === "gps") {
+        setLocationStatus({
+          text: `${city} — Updated via Windows Location`,
+          source: "gps",
+        });
+      } else {
+        setLocationStatus({
+          text: `IP fallback landed on approximate region (${city}). Enable Windows Settings → Privacy & security → Location (and 'Let desktop apps access your location') or search your exact town above.`,
+          source: "ip",
+        });
+      }
     } catch (err) {
       const message =
         typeof err === "string"
@@ -864,7 +1029,7 @@ export function SettingsWindow({
           : err instanceof Error
           ? err.message
           : "Could not detect current location.";
-      setLocationStatus(message);
+      setLocationStatus({ text: message });
     } finally {
       setIsLocating(false);
     }
@@ -1140,9 +1305,25 @@ export function SettingsWindow({
               </p>
             </header>
 
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Show Desktop Widgets</span>
+                  <span className="settings-row-desc">
+                    Off by default so only the Top Bar Notch is visible on launch
+                  </span>
+                </div>
+                <Switch
+                  checked={settings.widgetsEnabled}
+                  onChange={(next) => onUpdateSettings({ widgetsEnabled: next })}
+                  label="Show desktop widgets"
+                />
+              </div>
+            </div>
+
             <div className="widget-picker-grid" role="group" aria-label="Toggle desktop widgets">
               {WIDGET_TOGGLES.map((item) => {
-                const enabled = settings.widgetsVisible[item.key];
+                const enabled = settings.widgetsEnabled && settings.widgetsVisible[item.key];
                 return (
                   <button
                     key={item.key}
@@ -1150,13 +1331,17 @@ export function SettingsWindow({
                     className={`widget-picker-card${enabled ? " is-enabled" : " is-disabled"}`}
                     aria-pressed={enabled}
                     onClick={() =>
-                      onUpdateSettings((prev) => ({
-                        ...prev,
-                        widgetsVisible: {
-                          ...prev.widgetsVisible,
-                          [item.key]: !enabled,
-                        },
-                      }))
+                      onUpdateSettings((prev) => {
+                        const nextEnabled = !enabled;
+                        return {
+                          ...prev,
+                          widgetsEnabled: nextEnabled ? true : prev.widgetsEnabled,
+                          widgetsVisible: {
+                            ...prev.widgetsVisible,
+                            [item.key]: nextEnabled,
+                          },
+                        };
+                      })
                     }
                   >
                     <span className="widget-picker-check" aria-hidden="true">
@@ -1359,17 +1544,13 @@ export function SettingsWindow({
                   </span>
                 </div>
                 <form className="location-form location-form--wrap" onSubmit={handleSaveLocation}>
-                  <input
-                    type="text"
-                    className="settings-input"
+                  <WeatherCityAutocomplete
                     value={locationDraft}
-                    onChange={(e) => setLocationDraft(e.target.value)}
-                    placeholder="Wayanad, KL"
-                    aria-label="Weather location"
+                    onChange={setLocationDraft}
+                    onSelect={handleSelectCity}
+                    placeholder="Search town or city (e.g. Mananthavady)"
+                    ariaLabel="Search weather location"
                   />
-                  <button type="submit" className="settings-btn">
-                    {savedNotice ? "Saved" : "Apply"}
-                  </button>
                   <button
                     type="button"
                     className="settings-btn settings-btn--secondary"
@@ -1385,13 +1566,48 @@ export function SettingsWindow({
                     ) : (
                       <MapPin size={14} strokeWidth={2.2} />
                     )}
-                    {isLocating ? "Locating..." : "Use My Location"}
+                    {isLocating ? "Detecting..." : "Use My Location"}
                   </button>
                 </form>
-                {locationStatus && (
-                  <span className="settings-row-desc" style={{ fontWeight: 550 }}>
-                    {locationStatus}
+                {locationStatus ? (
+                  <span
+                    className="settings-row-desc"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 7,
+                      fontWeight: locationStatus.source === "gps" ? 600 : 500,
+                    }}
+                  >
+                    {locationStatus.source === "gps" && (
+                      <span
+                        className="paired-status-dot is-online"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {locationStatus.text}
                   </span>
+                ) : (
+                  typeof settings.weatherLat === "number" &&
+                  typeof settings.weatherLon === "number" && (
+                    <span
+                      className="settings-row-desc"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 7,
+                        fontWeight: 600,
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      <span
+                        className="paired-status-dot is-online"
+                        aria-hidden="true"
+                      />
+                      Coordinates locked: {settings.weatherLat.toFixed(2)},{" "}
+                      {settings.weatherLon.toFixed(2)}
+                    </span>
+                  )
                 )}
               </div>
             </div>
@@ -1438,14 +1654,11 @@ export function SettingsWindow({
                     </span>
                   </div>
                   <p className="settings-row-desc" style={{ margin: "2px 0 8px" }}>
-                    Open <strong>Auralis Link</strong> on your phone and scan this QR code once. Files received from your phone save to <code>Downloads\Auralis</code>.
+                    Open <strong>Auralis Link</strong> on your phone and scan this QR code once to pair securely over local Wi-Fi.
                   </p>
                   {pairingInfo && (
                     <div className="link-meta-grid">
-                      <span>PC: <strong>{pairingInfo.pcName}</strong></span>
-                      <span>
-                        Address: <strong>{pairingInfo.host}:{pairingInfo.port}</strong>
-                      </span>
+                      <span>Encrypted pairing code — scan inside Auralis Link</span>
                     </div>
                   )}
                   <div className="location-form" style={{ marginTop: 10 }}>
@@ -1470,6 +1683,42 @@ export function SettingsWindow({
                 </div>
               </div>
 
+              <div className="settings-row settings-row--stacked">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Received Files Folder</span>
+                  <span className="settings-row-desc">
+                    Choose where incoming files from your phone are saved
+                  </span>
+                </div>
+                <div className="receive-dir-row">
+                  <code className="receive-dir-path" title={settings.receiveDir || defaultReceiveDir}>
+                    {settings.receiveDir || defaultReceiveDir}
+                  </code>
+                  <button
+                    type="button"
+                    className="settings-btn settings-btn--secondary"
+                    onClick={() => void handleChooseReceiveFolder()}
+                  >
+                    <FolderOpen size={14} strokeWidth={2.2} />
+                    Choose Folder
+                  </button>
+                  {settings.receiveDir && (
+                    <button
+                      type="button"
+                      className="receive-dir-reset-link"
+                      onClick={() => void handleResetReceiveFolder()}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                {receiveDirNotice && (
+                  <span className="about-inline-toast" role="status">
+                    {receiveDirNotice}
+                  </span>
+                )}
+              </div>
+
               <div className="settings-row">
                 <div className="settings-row-info">
                   <span className="settings-row-title">Auto-open links from Phone</span>
@@ -1482,6 +1731,45 @@ export function SettingsWindow({
                   onChange={(next) => onUpdateSettings({ autoOpenPhoneUrls: next })}
                   label="Auto-open links received from Phone"
                 />
+              </div>
+            </div>
+
+            {/* Separate Get the Android App card (never mixed with pairing QR) */}
+            <div className="settings-card">
+              <div className="link-pairing-row" style={{ borderBottom: "none" }}>
+                <div className="link-qr-wrap">
+                  {downloadAppQr ? (
+                    <div
+                      className="link-qr-box"
+                      dangerouslySetInnerHTML={{ __html: downloadAppQr }}
+                      aria-label="QR code to download Auralis Mobile Application"
+                    />
+                  ) : (
+                    <div className="link-qr-box link-qr-box--empty">
+                      Loading…
+                    </div>
+                  )}
+                </div>
+
+                <div className="link-pairing-info">
+                  <div className="settings-row-title">
+                    <span>Get the Android App</span>
+                  </div>
+                  <p className="settings-row-desc" style={{ margin: "2px 0 10px" }}>
+                    Scan this separate QR code or download the Auralis Link companion app directly in your browser.
+                  </p>
+                  <div className="location-form">
+                    <button
+                      type="button"
+                      className="settings-btn about-send-btn"
+                      onClick={handleDownloadMobileApp}
+                    >
+                      <Download size={14} strokeWidth={2.3} />
+                      Download Mobile Application
+                      <ExternalLink size={12} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1921,22 +2209,6 @@ export function SettingsWindow({
               <div className="settings-row">
                 <div className="settings-row-info">
                   <span className="settings-row-title">
-                    Show launch animation on startup
-                  </span>
-                  <span className="settings-row-desc">
-                    Play the minimal scalloped emblem splash and staggered entrance on launch
-                  </span>
-                </div>
-                <Switch
-                  checked={settings.showLaunchAnimation}
-                  onChange={(next) => onUpdateSettings({ showLaunchAnimation: next })}
-                  label="Show launch animation on startup"
-                />
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <span className="settings-row-title">
                     Auto-hide notch during fullscreen apps
                   </span>
                   <span className="settings-row-desc">
@@ -1950,21 +2222,36 @@ export function SettingsWindow({
                 />
               </div>
 
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <span className="settings-row-title">
-                    Launch Auralis on Windows startup
-                    <span className="placeholder-tag">Planned</span>
-                  </span>
-                  <span className="settings-row-desc">
-                    Ready to wire to tauri-plugin-autostart in a future update
-                  </span>
+              <div className="settings-row settings-row--stacked">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 16,
+                  }}
+                >
+                  <div className="settings-row-info">
+                    <span className="settings-row-title">
+                      Launch Auralis on Windows startup
+                    </span>
+                    <span className="settings-row-desc">
+                      Silently starts the Top Bar Notch with Windows (HKCU\...\Run)
+                    </span>
+                  </div>
+                  <Switch
+                    checked={settings.launchOnStartup}
+                    onChange={(next) => {
+                      if (!isUpdatingAutostart) void handleToggleAutostart(next);
+                    }}
+                    label="Launch Auralis on Windows startup"
+                  />
                 </div>
-                <Switch
-                  checked={settings.launchOnStartup}
-                  onChange={(next) => onUpdateSettings({ launchOnStartup: next })}
-                  label="Launch Auralis on Windows startup"
-                />
+                {autostartError && (
+                  <span className="about-field-error" role="alert">
+                    {autostartError}
+                  </span>
+                )}
               </div>
 
               <div className="settings-row">
@@ -1990,58 +2277,7 @@ export function SettingsWindow({
         )}
 
         {section === "about" && (
-          <>
-            <header className="settings-content-header">
-              <h1 className="settings-heading">About</h1>
-              <p className="settings-subheading">
-                Lightweight Material 3 frosted-glass desktop shell for Windows 11.
-              </p>
-            </header>
-
-            <div className="settings-card">
-              <div className="about-hero">
-                <div className="about-logo" aria-hidden="true">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="M12 3.5L4.75 19.5h3.1l1.55-3.6h5.2l1.55 3.6h3.1L12 3.5zm-1.45 9.65L12 9.65l1.45 3.5h-2.9z"
-                      fill="currentColor"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <h2 className="settings-heading" style={{ fontSize: 18 }}>
-                    Auralis
-                  </h2>
-                  <p className="settings-row-desc">
-                    Minimal, fast, and customizable floating desktop environment.
-                  </p>
-                  <div className="about-badges">
-                    <span className="about-badge">v0.1.0</span>
-                    <span className="about-badge about-badge--muted">Tauri v2 + React</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="settings-card">
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <span className="settings-row-title">Quit Auralis</span>
-                  <span className="settings-row-desc">
-                    Closes the Top Bar, Widgets Layer, and Settings window
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="settings-btn settings-btn--danger"
-                  onClick={handleQuit}
-                >
-                  <Power size={14} strokeWidth={2.2} />
-                  Quit Auralis
-                </button>
-              </div>
-            </div>
-          </>
+          <AboutSection onQuit={handleQuit} onResetSettings={onResetSettings} />
         )}
       </main>
     </div>

@@ -11,6 +11,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -22,6 +23,8 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 pub const DEFAULT_LINK_PORT: u16 = 53318;
+pub const MOBILE_APP_DOWNLOAD_URL: &str = "https://abinandes.vercel.app/";
+const PAIRING_OBFUSCATION_KEY: &[u8] = b"AuralisLinkPairingV1!";
 const TOKEN_FILE_NAME: &str = "auralis-link-token.txt";
 const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024; // 512 MB
 
@@ -130,6 +133,7 @@ struct LinkServerInner {
     next_conn_id: AtomicUsize,
     shared_files: Mutex<HashMap<String, PathBuf>>,
     pending_acks: Mutex<HashMap<String, String>>,
+    receive_dir: Mutex<Option<PathBuf>>,
     auto_open_urls: AtomicBool,
 }
 
@@ -150,9 +154,21 @@ impl LinkServerState {
                 next_conn_id: AtomicUsize::new(1),
                 shared_files: Mutex::new(HashMap::new()),
                 pending_acks: Mutex::new(HashMap::new()),
+                receive_dir: Mutex::new(None),
                 auto_open_urls: AtomicBool::new(false),
             }),
         }
+    }
+
+    pub fn resolve_receive_dir(&self) -> Result<PathBuf, String> {
+        if let Ok(guard) = self.inner.receive_dir.lock() {
+            if let Some(ref custom) = *guard {
+                std::fs::create_dir_all(custom)
+                    .map_err(|e| format!("Failed to create receive folder: {e}"))?;
+                return Ok(custom.clone());
+            }
+        }
+        resolve_downloads_auralis_dir()
     }
 
     pub fn is_connected(&self) -> bool {
@@ -268,7 +284,9 @@ impl LinkServerState {
         let token = self.current_token();
         let pc_name = self.inner.pc_name.clone();
 
-        let qr_payload = serde_json::json!({
+        // Obfuscate pairing metadata behind an opaque base64url code so generic
+        // camera apps or third-party scanners cannot read raw IP / hostname text.
+        let raw_json = serde_json::json!({
             "pcName": pc_name,
             "host": host,
             "port": port,
@@ -276,17 +294,28 @@ impl LinkServerState {
         })
         .to_string();
 
+        let encoded = encode_opaque_pairing_code(raw_json.as_bytes());
+        let qr_payload = format!("auralis://pair?c={encoded}");
         let qr_svg = generate_pairing_qr_svg(&qr_payload)?;
 
         Ok(PairingInfo {
-            pc_name,
-            host,
+            pc_name: String::new(),
+            host: String::new(),
             port,
             token,
             qr_payload,
             qr_svg,
         })
     }
+}
+
+fn encode_opaque_pairing_code(bytes: &[u8]) -> String {
+    let xored: Vec<u8> = bytes
+        .iter()
+        .enumerate()
+        .map(|(i, b)| b ^ PAIRING_OBFUSCATION_KEY[i % PAIRING_OBFUSCATION_KEY.len()])
+        .collect();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(xored)
 }
 
 fn get_lan_ipv4_string() -> Result<String, String> {
@@ -529,7 +558,7 @@ async fn handle_upload(
         return (StatusCode::UNAUTHORIZED, "Invalid token").into_response();
     }
 
-    let dir = match resolve_downloads_auralis_dir() {
+    let dir = match state.resolve_receive_dir() {
         Ok(d) => d,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     };
@@ -858,6 +887,40 @@ pub fn set_link_auto_open_urls(
 ) -> Result<(), String> {
     state.inner.auto_open_urls.store(enabled, Ordering::SeqCst);
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_receive_dir(
+    state: State<'_, LinkServerState>,
+    path: String,
+) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        if let Ok(mut guard) = state.inner.receive_dir.lock() {
+            *guard = None;
+        }
+        let default_dir = resolve_downloads_auralis_dir()?;
+        return Ok(default_dir.to_string_lossy().to_string());
+    }
+
+    let custom = PathBuf::from(trimmed);
+    std::fs::create_dir_all(&custom)
+        .map_err(|e| format!("Could not access folder: {e}"))?;
+    if let Ok(mut guard) = state.inner.receive_dir.lock() {
+        *guard = Some(custom.clone());
+    }
+    Ok(custom.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_default_receive_dir() -> Result<String, String> {
+    let dir = resolve_downloads_auralis_dir()?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_download_app_qr() -> Result<String, String> {
+    generate_pairing_qr_svg(MOBILE_APP_DOWNLOAD_URL)
 }
 
 #[tauri::command]

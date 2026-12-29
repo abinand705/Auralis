@@ -44,6 +44,7 @@ import {
   Smartphone,
   Speaker,
   Sun,
+  Trash2,
   User,
   UserCog,
   Volume1,
@@ -66,7 +67,6 @@ import {
   type WorkspaceTab,
 } from "../types/shell";
 import { useMediaPosition } from "../hooks/useMediaPosition";
-import { shouldPlayLaunchAnimation } from "./SplashScreen";
 import {
   getMusicLaunchUri,
   getMusicPlatformMeta,
@@ -371,9 +371,10 @@ function openSystemUri(uri: string) {
 }
 
 function getSignalIcon(signal: number): LucideIcon {
-  if (signal >= 67) return Wifi;
-  if (signal >= 34) return WifiHigh;
-  return WifiLow;
+  if (signal >= 70) return Wifi;
+  if (signal >= 40) return WifiHigh;
+  if (signal > 0) return WifiLow;
+  return WifiOff;
 }
 
 function getBtDeviceIcon(deviceType: string): LucideIcon {
@@ -423,7 +424,6 @@ export interface TopBarProps {
   preferredPhoneIp?: string;
   pairedPhone?: PairedPhone;
   music?: MusicSettings;
-  showLaunchAnimation?: boolean;
 }
 
 export function TopBar({
@@ -442,11 +442,7 @@ export function TopBar({
   preferredPhoneIp = "",
   pairedPhone,
   music = DEFAULT_SETTINGS.music,
-  showLaunchAnimation = true,
 }: TopBarProps) {
-  const [isLaunchEntering, setIsLaunchEntering] = useState<boolean>(() =>
-    shouldPlayLaunchAnimation(showLaunchAnimation)
-  );
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -577,6 +573,24 @@ export function TopBar({
 
   const isTransferActive = transfer !== null;
 
+  // Keep Wi-Fi signal state fresh even when the Wi-Fi popover hasn't been hovered yet.
+  useEffect(() => {
+    let active = true;
+    const pollWifi = () => {
+      void invoke<WifiState>("get_wifi_networks")
+        .then((st) => {
+          if (active) setWifiState(st);
+        })
+        .catch(() => {});
+    };
+    pollWifi();
+    const timer = window.setInterval(pollWifi, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   // Hide the white 100% full-charge indicator in the collapsed notch after 1 minute plugged in.
   useEffect(() => {
     const isFullCharging = Boolean(
@@ -647,6 +661,13 @@ export function TopBar({
     void listen<ConnectivityAlertEvent>(SHELL_EVENTS.CONNECTIVITY_EVENT, (event) => {
       if (!active || !event.payload) return;
       const payload = event.payload;
+      if (payload.kind === "wifi") {
+        void invoke<WifiState>("get_wifi_networks")
+          .then((st) => {
+            if (active) setWifiState(st);
+          })
+          .catch(() => {});
+      }
       if (connectivityTimerRef.current !== null) {
         window.clearTimeout(connectivityTimerRef.current);
       }
@@ -720,18 +741,6 @@ export function TopBar({
       // Running outside Tauri (e.g., browser preview).
     });
   }, []);
-
-  // Clear one-shot launch entrance class after animation completes.
-  useEffect(() => {
-    if (!isLaunchEntering) return;
-    try {
-      window.sessionStorage.setItem("auralis-splash-played", "1");
-    } catch {
-      // Ignore.
-    }
-    const timer = window.setTimeout(() => setIsLaunchEntering(false), 1450);
-    return () => window.clearTimeout(timer);
-  }, [isLaunchEntering]);
 
   // Measure the collapsed notch so the unified SVG silhouette & progress stroke match with zero seams.
   useEffect(() => {
@@ -871,7 +880,19 @@ export function TopBar({
     setIsLoadingNotifs(true);
     try {
       const items = await invoke<AppNotification[]>("get_notifications");
-      setNotifications(items);
+      let clearedIds: string[] = [];
+      try {
+        const raw = window.localStorage.getItem("auralis:cleared-notifs");
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          clearedIds = parsed.filter((id): id is string => typeof id === "string");
+        }
+      } catch {
+        // Ignore storage read errors.
+      }
+      const clearedSet = new Set(clearedIds);
+      const visible = items.filter((item) => !clearedSet.has(item.id));
+      setNotifications(visible);
       setNotifNotice(null);
     } catch (err) {
       setNotifications([]);
@@ -883,6 +904,26 @@ export function TopBar({
     } finally {
       setIsLoadingNotifs(false);
     }
+  }, []);
+
+  const handleClearAllNotifications = useCallback(() => {
+    setNotifications((prev) => {
+      try {
+        const raw = window.localStorage.getItem("auralis:cleared-notifs");
+        const existing = raw ? JSON.parse(raw) : [];
+        const merged = Array.from(
+          new Set([
+            ...(Array.isArray(existing) ? existing.filter((x): x is string => typeof x === "string") : []),
+            ...prev.map((n) => n.id),
+          ])
+        ).slice(-200);
+        window.localStorage.setItem("auralis:cleared-notifs", JSON.stringify(merged));
+      } catch {
+        // Ignore storage write errors.
+      }
+      return [];
+    });
+    setNotifNotice(null);
   }, []);
 
   const openPopover = useCallback(
@@ -1983,11 +2024,13 @@ export function TopBar({
     ? Volume1
     : Volume2;
 
-  const TrayWifiIcon = !wifiState.enabled
+  const connectedWifiSignal = !wifiState.enabled || !wifiState.connected_ssid
+    ? 0
+    : wifiState.networks.find((n) => n.ssid === wifiState.connected_ssid)?.signal ?? 100;
+
+  const TrayWifiIcon = !wifiState.enabled || !wifiState.connected_ssid
     ? WifiOff
-    : wifiState.connected_ssid
-    ? Wifi
-    : WifiLow;
+    : getSignalIcon(connectedWifiSignal);
 
   const batteryTooltip = !battery.has_battery
     ? "AC Power (Battery settings)"
@@ -2151,7 +2194,7 @@ export function TopBar({
     <div
       className={`topbar-viewport${isExpanded && dropPhase === "idle" ? " is-expanded" : ""}${
         dropPhase !== "idle" ? " is-dropzone-active" : ""
-      }${isLaunchEntering ? " is-launch-entering" : ""}`}
+      }`}
       onMouseLeave={handleMouseLeave}
     >
       {/* Notch Drop Zone Overlay (Hover / LocalSend Progress / Done / QR Fallbacks) */}
@@ -3133,7 +3176,19 @@ export function TopBar({
             </span>
             <div className="popover-actions-group">
               {notifications.length > 0 && (
-                <span className="popover-percent-badge">{notifications.length}</span>
+                <>
+                  <span className="popover-percent-badge">{notifications.length}</span>
+                  <button
+                    type="button"
+                    className="notif-clear-all-btn"
+                    onClick={handleClearAllNotifications}
+                    title="Clear all notifications"
+                    aria-label="Clear all notifications"
+                  >
+                    <Trash2 size={12} strokeWidth={2.2} aria-hidden="true" />
+                    <span>Clear All</span>
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -3153,7 +3208,7 @@ export function TopBar({
             {isLoadingNotifs && notifications.length === 0 ? (
               <p className="wifi-empty">Checking notifications...</p>
             ) : notifications.length === 0 ? (
-              <p className="wifi-empty">No new notifications</p>
+              <p className="wifi-empty">No notifications</p>
             ) : (
               notifications.map((item) => (
                 <div key={item.id} className="notif-card" role="listitem">

@@ -972,3 +972,583 @@
   align-items: center;
   gap: 10px;
 }
+
+/* --------------------------------------------------------------------------
+   Open-Meteo City Geocoding Autocomplete Dropdown
+   -------------------------------------------------------------------------- */
+
+.city-autocomplete {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.city-autocomplete-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.city-autocomplete-leading {
+  position: absolute;
+  left: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.city-autocomplete-input {
+  width: 100%;
+  padding-left: 32px;
+  padding-right: 32px;
+}
+
+.city-autocomplete-spinner {
+  position: absolute;
+  right: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+  animation: wifiSpin 750ms linear infinite;
+}
+
+.city-autocomplete-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--glass-bg-elevated);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+  max-height: 290px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.city-autocomplete-dropdown::-webkit-scrollbar {
+  display: none;
+}
+
+[data-theme="dark"] .city-autocomplete-dropdown {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.city-autocomplete-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.city-autocomplete-option:hover,
+.city-autocomplete-option.is-active {
+  background: var(--accent-mint);
+}
+
+[data-theme="dark"] .city-autocomplete-option:hover,
+[data-theme="dark"] .city-autocomplete-option.is-active {
+  background: rgba(122, 216, 150, 0.16);
+}
+
+.city-option-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.city-option-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-option-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-option-code {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+
+.city-autocomplete-empty {
+  padding: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   About Section: System & App Details + Contact & Feedback Form
+   -------------------------------------------------------------------------- */
+
+.about-details-card {
+  padding: 18px 20px;
+  gap: 16px;
+}
+
+.about-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 780px) {
+  .about-details-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.about-details-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.about-details-heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.about-detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.about-detail-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.about-detail-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.about-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-mint-strong);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.about-inline-link:hover {
+  text-decoration: underline;
+}
+
+.about-link-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.about-actions-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--settings-card-border);
+}
+
+.about-btn-copied {
+  background: #7ad896;
+  color: #072711;
+}
+
+.about-inline-toast {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-mint-strong);
+}
+
+.about-feedback-card {
+  padding: 18px 20px;
+  gap: 14px;
+}
+
+.about-feedback-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.about-feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.about-form-row-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .about-form-row-2col {
+    grid-template-columns: 1fr;
+  }
+}
+
+.about-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.about-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.about-required-mark {
+  color: #ff5c5c;
+  font-weight: 700;
+}
+
+.about-field-error {
+  font-size: 11px;
+  font-weight: 600;
+  color: #ff5c5c;
+}
+
+.about-field-input.is-invalid,
+.about-textarea.is-invalid {
+  border-color: #ff5c5c;
+  box-shadow: 0 0 0 2px rgba(255, 92, 92, 0.14);
+}
+
+.about-field-input {
+  width: 100%;
+}
+
+.about-category-pills {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.about-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--settings-card-border);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 92px;
+  outline: none;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.about-textarea:focus {
+  border-color: var(--accent-mint-strong);
+  background: var(--surface-input-focus);
+}
+
+.about-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.about-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: #7ad896;
+  cursor: pointer;
+}
+
+.about-form-error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--settings-danger);
+}
+
+.about-form-notice {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(122, 216, 150, 0.14);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.about-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.about-send-btn {
+  background: #7ad896;
+  color: #072711;
+}
+
+.about-send-btn:hover {
+  background: #67cb85;
+}
+
+/* Custom Confirmation Dialog (Reset All Settings) */
+.about-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: aboutDialogFadeIn 160ms var(--ease-standard) both;
+}
+
+[data-theme="dark"] .about-dialog-backdrop {
+  background: rgba(0, 0, 0, 0.56);
+}
+
+.about-dialog {
+  width: min(400px, 100%);
+  padding: 22px 24px;
+  border-radius: 22px;
+  background: var(--settings-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: aboutDialogPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-theme="dark"] .about-dialog {
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+
+.about-dialog-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--settings-danger-bg);
+  color: var(--settings-danger);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.about-dialog-title {
+  margin: 2px 0 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.about-dialog-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.about-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Custom Receive Folder Row (Phone Drop Zone) */
+.receive-dir-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.receive-dir-path {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--settings-card-border);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.receive-dir-reset-link {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+  text-decoration: underline;
+}
+
+.receive-dir-reset-link:hover {
+  color: var(--text-primary);
+}
+
+/* Legal Frosted-Glass Modal (Privacy Policy & Terms) */
+.about-legal-modal {
+  width: min(560px, 100%);
+  max-height: min(82vh, 620px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.about-legal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.about-legal-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--accent-mint-strong);
+}
+
+.about-legal-close-icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+
+.about-legal-close-icon:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.about-legal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 2px;
+}
+
+.about-legal-body::-webkit-scrollbar {
+  display: none;
+}
+
+.about-legal-item {
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--settings-card-border);
+  background: var(--surface-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.about-legal-item h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.about-legal-item p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+@keyframes aboutDialogFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes aboutDialogPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

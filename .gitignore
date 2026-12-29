@@ -8,6 +8,10 @@ dist/
 src-tauri/target/
 src-tauri/gen/schemas/
 
+# Environment variables
+.env
+.env.*
+
 # OS / Editor
 .DS_Store
 Thumbs.db

@@ -86,6 +86,7 @@ export function MediaWidget({
   const [isShuffle, setIsShuffle] = useState(false);
   const [isRepeat, setIsRepeat] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(102);
+  const [playHint, setPlayHint] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -200,7 +201,28 @@ export function MediaWidget({
       sendMediaControl("play_pause");
       return;
     }
-    setIsPlaying((prev) => !prev);
+
+    // No live SMTC metadata yet — try resuming any paused session, launching an installed
+    // music app, or playing a local audio file from the user's Music folder.
+    void invoke<string>("play_fallback_media")
+      .then((outcome) => {
+        if (outcome === "none") {
+          setPlayHint("No audio found — open a music app");
+          window.setTimeout(() => setPlayHint(null), 2200);
+          return;
+        }
+        window.setTimeout(() => {
+          void invoke<MediaStatus | null>("get_media_status")
+            .then((status) => {
+              if (status) setLiveMedia(status);
+            })
+            .catch(() => {});
+        }, 450);
+      })
+      .catch(() => {
+        // Plain browser preview outside Tauri: keep demo toggle.
+        setIsPlaying((prev) => !prev);
+      });
   };
 
   const handleNext = () => {
@@ -259,7 +281,9 @@ export function MediaWidget({
   }
 
   const displayTitle = liveMedia ? liveMedia.title : track.title;
-  const displayArtist = liveMedia
+  const displayArtist = playHint
+    ? playHint
+    : liveMedia
     ? [liveMedia.artist, liveMedia.source_app].filter(Boolean).join(" • ")
     : hasLinkedPlatform && !hasConfiguredUrl
     ? `${meta.label} linked • Playing system audio`
