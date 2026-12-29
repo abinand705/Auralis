@@ -1,8 +1,8 @@
 [package]
 name = "auralis"
-version = "0.1.0"
-description = "Auralis — lightweight Material 3 frosted-glass desktop shell for Windows 11"
-authors = ["Auralis"]
+version = "1.0.0"
+description = "Auralis — minimalist top-notch desktop shell, widgets, and LAN phone link for Windows"
+authors = ["Abinand E S"]
 edition = "2021"
 
 [lib]

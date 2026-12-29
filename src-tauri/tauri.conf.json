@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Auralis",
-  "version": "0.1.0",
-  "identifier": "com.auralis.shell",
+  "version": "1.0.0",
+  "identifier": "com.abinand.auralis",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -42,7 +42,7 @@
         "resizable": false,
         "shadow": false,
         "focus": false,
-        "visible": true
+        "visible": false
       }
     ],
     "security": {
@@ -51,12 +51,35 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis", "msi"],
+    "publisher": "Abinand E S",
+    "shortDescription": "Minimalist top-notch desktop shell, widgets, and LAN phone link for Windows.",
+    "longDescription": "Auralis is a lightweight, local-first Windows desktop shell featuring a hover-activated top notch, customizable desktop widgets, unified search, and instant LAN file transfer to your phone via Auralis Link.",
+    "category": "Utility",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "",
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
   }
 }
