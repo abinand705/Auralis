@@ -2,6 +2,8 @@ import type { FormEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
   Check,
   Copy,
@@ -91,6 +93,11 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
   const [info, setInfo] = useState<SystemAboutInfo>(FALLBACK_ABOUT);
   const [copiedInfo, setCopiedInfo] = useState(false);
   const [updateToast, setUpdateToast] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<
+    "idle" | "checking" | "available" | "downloading" | "installing" | "error"
+  >("idle");
+  const [pendingUpdate, setPendingUpdate] = useState<Update | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<number>(0);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetToast, setResetToast] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<"privacy" | "terms" | null>(null);
@@ -149,9 +156,78 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
     }
   };
 
-  const handleCheckUpdates = () => {
-    setUpdateToast("You're on the latest version");
-    window.setTimeout(() => setUpdateToast(null), 3000);
+  const handleCheckUpdates = async () => {
+    setUpdateToast(null);
+    setUpdateState("checking");
+    setPendingUpdate(null);
+    setDownloadProgress(0);
+    try {
+      const update = await check();
+      if (!update) {
+        setUpdateState("idle");
+        setUpdateToast(`You're on the latest version (v${info.appVersion})`);
+        window.setTimeout(() => setUpdateToast(null), 3500);
+        return;
+      }
+      setPendingUpdate(update);
+      setUpdateState("available");
+    } catch (err) {
+      setUpdateState("error");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+          ? err
+          : "Could not check for updates.";
+      setUpdateToast(
+        msg.toLowerCase().includes("pubkey") || msg.toLowerCase().includes("signature")
+          ? "Updater signing key not configured yet — see tauri.conf.json."
+          : msg
+      );
+      window.setTimeout(() => {
+        setUpdateState("idle");
+      }, 4000);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!pendingUpdate) return;
+    setUpdateState("downloading");
+    setDownloadProgress(0);
+    setUpdateToast(null);
+
+    let totalBytes = 0;
+    let receivedBytes = 0;
+
+    try {
+      await pendingUpdate.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          totalBytes = event.data.contentLength ?? 0;
+          receivedBytes = 0;
+          setDownloadProgress(0);
+        } else if (event.event === "Progress") {
+          receivedBytes += event.data.chunkLength;
+          if (totalBytes > 0) {
+            setDownloadProgress(
+              Math.min(99, Math.round((receivedBytes / totalBytes) * 100))
+            );
+          }
+        } else if (event.event === "Finished") {
+          setDownloadProgress(100);
+          setUpdateState("installing");
+        }
+      });
+      await relaunch();
+    } catch (err) {
+      setUpdateState("error");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+          ? err
+          : "Update installation failed.";
+      setUpdateToast(msg);
+    }
   };
 
   const handleOpenAppData = async () => {
@@ -426,10 +502,20 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
           <button
             type="button"
             className="settings-btn settings-btn--secondary"
-            onClick={handleCheckUpdates}
+            onClick={() => void handleCheckUpdates()}
+            disabled={updateState === "checking" || updateState === "downloading" || updateState === "installing"}
           >
-            <RefreshCw size={14} strokeWidth={2.2} />
-            Check for Updates
+            <RefreshCw
+              size={14}
+              strokeWidth={2.2}
+              style={{
+                animation:
+                  updateState === "checking"
+                    ? "wifiSpin 750ms linear infinite"
+                    : undefined,
+              }}
+            />
+            {updateState === "checking" ? "Checking..." : "Check for Updates"}
           </button>
 
           <button
@@ -451,11 +537,53 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
           </button>
 
           {(updateToast || resetToast) && (
-            <span className="about-inline-toast" role="status">
+            <span
+              className={
+                updateState === "error"
+                  ? "about-field-error"
+                  : "about-inline-toast"
+              }
+              role="status"
+            >
               {resetToast ?? updateToast}
             </span>
           )}
         </div>
+
+        {pendingUpdate && (updateState === "available" || updateState === "downloading" || updateState === "installing") && (
+          <div className="about-update-banner" role="status">
+            <div className="about-update-meta">
+              <span className="about-update-title">
+                Auralis v{pendingUpdate.version} is available
+              </span>
+              {pendingUpdate.body && (
+                <span className="about-update-notes">
+                  {pendingUpdate.body.split("\n")[0]}
+                </span>
+              )}
+              {(updateState === "downloading" || updateState === "installing") && (
+                <div className="about-update-progress-track">
+                  <div
+                    className="about-update-progress-fill"
+                    style={{ width: `${downloadProgress}%` }}
+                  />
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="settings-btn about-send-btn"
+              onClick={() => void handleInstallUpdate()}
+              disabled={updateState === "downloading" || updateState === "installing"}
+            >
+              {updateState === "downloading"
+                ? `Downloading ${downloadProgress}%`
+                : updateState === "installing"
+                ? "Restarting..."
+                : "Install & Restart"}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Custom Reset All Settings Confirmation Dialog */}
