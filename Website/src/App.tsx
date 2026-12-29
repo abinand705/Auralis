@@ -84,34 +84,6 @@ const ANDROID_SPECS = [
 export function App() {
   const [modal, setModal] = useState<ModalInfo | null>(null);
 
-  const openWindowsDownload = () => {
-    if (!RELEASES.windows.isPlaceholder) {
-      window.open(RELEASES.windows.url, "_blank", "noopener,noreferrer");
-      return;
-    }
-    setModal({
-      badge: "Placeholder Link",
-      title: "Auralis for Windows (.exe / .msi)",
-      subtitle: `${RELEASES.windows.fileName} • ${RELEASES.windows.size}`,
-      body: "Placeholder download link — replace with your GitHub Release or hosted .exe URL in src/config/releases.ts.",
-      codeBlock: "src/config/releases.ts → RELEASES.windows.url",
-    });
-  };
-
-  const openAndroidDownload = () => {
-    if (!RELEASES.android.isPlaceholder) {
-      window.open(RELEASES.android.url, "_blank", "noopener,noreferrer");
-      return;
-    }
-    setModal({
-      badge: "Placeholder APK Link",
-      title: "Auralis Link for Android",
-      subtitle: `${RELEASES.android.fileName} • ${RELEASES.android.size}`,
-      body: "Placeholder APK link — replace with your hosted .apk file URL in src/config/releases.ts.",
-      codeBlock: "src/config/releases.ts → RELEASES.android.url",
-    });
-  };
-
   const openChecksumModal = () => {
     setModal({
       badge: "Integrity Check",
@@ -156,9 +128,10 @@ export function App() {
           </p>
 
           <div className="animate-fade-up animate-delay-3 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <button
-              type="button"
-              onClick={openWindowsDownload}
+            <a
+              href={RELEASES.windows.url}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full bg-[#7AD896] px-7 text-[14.5px] font-semibold text-[#0A1B10] shadow-[0_8px_28px_rgba(122,216,150,0.22)] transition-all hover:bg-[#8FE0A7] hover:shadow-[0_10px_34px_rgba(122,216,150,0.32)] active:scale-[0.98] sm:w-auto"
             >
               <Download size={17} strokeWidth={2.3} />
@@ -166,10 +139,12 @@ export function App() {
               <span className="rounded-full bg-[#0A1B10]/12 px-2 py-0.5 text-[11px] font-semibold">
                 {RELEASES.windows.version}
               </span>
-            </button>
+            </a>
 
             <a
-              href="#mobile-app"
+              href={RELEASES.android.url}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-white/14 bg-white/[0.04] px-6 text-[14.5px] font-medium text-[#EDF2F0] backdrop-blur-xl transition-all hover:border-[#7AD896]/40 hover:bg-white/[0.08] active:scale-[0.98] sm:w-auto"
             >
               <Smartphone size={16} strokeWidth={2} />
@@ -308,11 +283,7 @@ export function App() {
               Get Auralis on your desk &amp; phone
             </h2>
             <p className="mt-3 text-[15px] text-[#9AA8A1]">
-              Placeholder installer links are wired to{" "}
-              <code className="rounded-md bg-white/[0.07] px-1.5 py-0.5 text-[12.5px] text-[#EDF2F0]">
-                src/config/releases.ts
-              </code>{" "}
-              for one-edit publishing.
+              Direct GitHub Release downloads for Windows and Android.
             </p>
           </div>
 
@@ -341,14 +312,15 @@ export function App() {
               </div>
 
               <div className="mt-7">
-                <button
-                  type="button"
-                  onClick={openWindowsDownload}
+                <a
+                  href={RELEASES.windows.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#7AD896] px-6 text-[14.5px] font-semibold text-[#0A1B10] transition-all hover:bg-[#8FE0A7] active:scale-[0.98]"
                 >
                   <ArrowDownToLine size={17} strokeWidth={2.2} />
                   Install for Windows (.exe)
-                </button>
+                </a>
 
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12.5px] text-[#9AA8A1]">
                   <button
@@ -394,14 +366,15 @@ export function App() {
                   transfers, clipboard sharing, and instant completion alerts.
                 </p>
 
-                <button
-                  type="button"
-                  onClick={openAndroidDownload}
+                <a
+                  href={RELEASES.android.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[#7AD896]/45 bg-[#7AD896]/15 px-6 text-[14.5px] font-semibold text-[#EDF2F0] transition-all hover:bg-[#7AD896] hover:text-[#0A1B10] active:scale-[0.98]"
                 >
                   <Download size={17} strokeWidth={2.2} />
                   Download APK
-                </button>
+                </a>
               </div>
 
               {/* 3-step install guide */}

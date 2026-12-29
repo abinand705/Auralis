@@ -143,16 +143,16 @@ const WIDGET_TOGGLES: Array<{
   label: string;
   description: string;
 }> = [
-  { key: "clock", label: "Clock", description: "Scalloped analog clock & greeting" },
-  { key: "media", label: "Media", description: "Live playback controls & wave" },
-  { key: "weather", label: "Weather", description: "Open-Meteo & 3-day clouds" },
-  { key: "upcoming", label: "Upcoming", description: "Calendar & interactive tasks" },
-  { key: "system", label: "System", description: "CPU, RAM & storage rings" },
-  { key: "battery", label: "Battery", description: "Live charge level & AC status" },
-  { key: "notes", label: "Notes", description: "Quick frosted-glass scratchpad" },
-  { key: "pomodoro", label: "Pomodoro", description: "Focus & break countdown timer" },
-  { key: "quickLinks", label: "Quick Links", description: "Launch favorite sites & apps" },
-];
+    { key: "clock", label: "Clock", description: "Scalloped analog clock & greeting" },
+    { key: "media", label: "Media", description: "Live playback controls & wave" },
+    { key: "weather", label: "Weather", description: "Open-Meteo & 3-day clouds" },
+    { key: "upcoming", label: "Upcoming", description: "Calendar & interactive tasks" },
+    { key: "system", label: "System", description: "CPU, RAM & storage rings" },
+    { key: "battery", label: "Battery", description: "Live charge level & AC status" },
+    { key: "notes", label: "Notes", description: "Quick frosted-glass scratchpad" },
+    { key: "pomodoro", label: "Pomodoro", description: "Focus & break countdown timer" },
+    { key: "quickLinks", label: "Quick Links", description: "Launch favorite sites & apps" },
+  ];
 
 function ShapePreviewGraphic({ shape }: { shape: WidgetShapeId }) {
   return (
@@ -626,7 +626,7 @@ export function SettingsWindow({
       // Revert to actual OS state.
       void invoke<boolean>("is_autostart_enabled")
         .then((actual) => onUpdateSettings({ launchOnStartup: actual }))
-        .catch(() => {});
+        .catch(() => { });
     } finally {
       setIsUpdatingAutostart(false);
     }
@@ -659,7 +659,7 @@ export function SettingsWindow({
   };
 
   const handleDownloadMobileApp = () => {
-    const url = "https://abinandes.vercel.app/";
+    const url = "https://github.com/abinand705/Auralis/releases/download/v1.0.0/app-release.apk";
     void invoke("open_external_url", { url }).catch(() => {
       window.open(url, "_blank", "noopener,noreferrer");
     });
@@ -697,19 +697,19 @@ export function SettingsWindow({
       .then((st) => {
         if (active) setLinkConnected(st.connected);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     void invoke<string>("get_download_app_qr")
       .then((svg) => {
         if (active) setDownloadAppQr(svg);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     void invoke<string>("get_default_receive_dir")
       .then((dir) => {
         if (active && dir) setDefaultReceiveDir(dir);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     void listen<LinkStatusPayload>("phone-link-status", (event) => {
       if (active && event.payload) {
@@ -720,7 +720,7 @@ export function SettingsWindow({
         if (active) unlisten = fn;
         else fn();
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       active = false;
@@ -770,7 +770,7 @@ export function SettingsWindow({
         // Ignore.
       }
       setCalStatus("No calendar URL set");
-      void emit(SHELL_EVENTS.CALENDAR_SYNC_NOW).catch(() => {});
+      void emit(SHELL_EVENTS.CALENDAR_SYNC_NOW).catch(() => { });
       return;
     }
 
@@ -795,11 +795,10 @@ export function SettingsWindow({
         // Ignore.
       }
       setCalStatus(
-        `Synced just now • ${events.length} upcoming ${
-          events.length === 1 ? "event" : "events"
+        `Synced just now • ${events.length} upcoming ${events.length === 1 ? "event" : "events"
         }`
       );
-      void emit(SHELL_EVENTS.CALENDAR_SYNC_NOW).catch(() => {});
+      void emit(SHELL_EVENTS.CALENDAR_SYNC_NOW).catch(() => { });
     } catch (err) {
       const message = typeof err === "string" ? err : "Could not sync calendar feed.";
       try {
@@ -881,13 +880,13 @@ export function SettingsWindow({
       preferredPhoneIp: ip,
       pairedPhone: ip
         ? {
-            alias: settings.pairedPhone?.ip === ip ? settings.pairedPhone.alias : ip,
-            ip,
-            port: settings.pairedPhone?.port ?? 53317,
-            deviceModel: settings.pairedPhone?.ip === ip ? settings.pairedPhone.deviceModel : undefined,
-            protocol: "localsend",
-            lastSeen: new Date().toISOString(),
-          }
+          alias: settings.pairedPhone?.ip === ip ? settings.pairedPhone.alias : ip,
+          ip,
+          port: settings.pairedPhone?.port ?? 53317,
+          deviceModel: settings.pairedPhone?.ip === ip ? settings.pairedPhone.deviceModel : undefined,
+          protocol: "localsend",
+          lastSeen: new Date().toISOString(),
+        }
         : undefined,
     });
     setPhoneIpSaved(true);
@@ -1027,8 +1026,8 @@ export function SettingsWindow({
         typeof err === "string"
           ? err
           : err instanceof Error
-          ? err.message
-          : "Could not detect current location.";
+            ? err.message
+            : "Could not detect current location.";
       setLocationStatus({ text: message });
     } finally {
       setIsLocating(false);
@@ -1282,9 +1281,8 @@ export function SettingsWindow({
                     <button
                       key={opt.id}
                       type="button"
-                      className={`segmented-btn${
-                        settings.notchFormat === opt.id ? " is-active" : ""
-                      }`}
+                      className={`segmented-btn${settings.notchFormat === opt.id ? " is-active" : ""
+                        }`}
                       onClick={() => onUpdateSettings({ notchFormat: opt.id })}
                     >
                       {opt.label}
@@ -1484,9 +1482,8 @@ export function SettingsWindow({
                           <button
                             key={preset.id}
                             type="button"
-                            className={`segmented-btn widget-size-seg-btn${
-                              activeSize === preset.id ? " is-active" : ""
-                            }`}
+                            className={`segmented-btn widget-size-seg-btn${activeSize === preset.id ? " is-active" : ""
+                              }`}
                             onClick={() => handleWidgetSizeOverride(item.key, preset.id)}
                             title={`${preset.label} preset`}
                           >
@@ -1524,9 +1521,8 @@ export function SettingsWindow({
                 </div>
                 <button
                   type="button"
-                  className={`settings-btn ${
-                    confirmLayoutReset ? "settings-btn--danger" : "settings-btn--secondary"
-                  }`}
+                  className={`settings-btn ${confirmLayoutReset ? "settings-btn--danger" : "settings-btn--secondary"
+                    }`}
                   onClick={handleResetLayoutClick}
                 >
                   <RotateCcw size={14} strokeWidth={2.2} />
@@ -1643,9 +1639,8 @@ export function SettingsWindow({
                 <div className="link-pairing-info">
                   <div className="settings-row-title">
                     <span
-                      className={`paired-status-dot${
-                        linkConnected ? " is-online" : ""
-                      }`}
+                      className={`paired-status-dot${linkConnected ? " is-online" : ""
+                        }`}
                       aria-hidden="true"
                     />
                     <span>Auralis Link Companion App</span>
@@ -1779,13 +1774,12 @@ export function SettingsWindow({
                   <div className="settings-row-info">
                     <span className="settings-row-title">
                       <span
-                        className={`paired-status-dot${
-                          pairedOnline === true
+                        className={`paired-status-dot${pairedOnline === true
                             ? " is-online"
                             : pairedOnline === false
-                            ? " is-offline"
-                            : ""
-                        }`}
+                              ? " is-offline"
+                              : ""
+                          }`}
                         aria-hidden="true"
                       />
                       {settings.pairedPhone.alias}
@@ -1801,8 +1795,8 @@ export function SettingsWindow({
                       {pairedOnline === true
                         ? " • Online"
                         : pairedOnline === false
-                        ? " • Offline (QR fallback active)"
-                        : ""}
+                          ? " • Offline (QR fallback active)"
+                          : ""}
                     </span>
                   </div>
                   <div className="location-form">
@@ -2046,9 +2040,8 @@ export function SettingsWindow({
                     <button
                       key={mins}
                       type="button"
-                      className={`segmented-btn${
-                        calendarDraft.refreshIntervalMins === mins ? " is-active" : ""
-                      }`}
+                      className={`segmented-btn${calendarDraft.refreshIntervalMins === mins ? " is-active" : ""
+                        }`}
                       onClick={() => {
                         const updated = { ...calendarDraft, refreshIntervalMins: mins };
                         setCalendarDraft(updated);
@@ -2099,10 +2092,10 @@ export function SettingsWindow({
             musicDraft.provider === "spotify"
               ? "spotifyPlaylistOrUrl"
               : musicDraft.provider === "soundcloud"
-              ? "soundcloudUrl"
-              : musicDraft.provider === "youtube_music"
-              ? "youtubeMusicUrl"
-              : null;
+                ? "soundcloudUrl"
+                : musicDraft.provider === "youtube_music"
+                  ? "youtubeMusicUrl"
+                  : null;
 
           return (
             <>
@@ -2129,9 +2122,8 @@ export function SettingsWindow({
                       <button
                         key={platform.id}
                         type="button"
-                        className={`segmented-btn${
-                          musicDraft.provider === platform.id ? " is-active" : ""
-                        }`}
+                        className={`segmented-btn${musicDraft.provider === platform.id ? " is-active" : ""
+                          }`}
                         onClick={() => handleSelectMusicProvider(platform.id)}
                       >
                         {platform.label}
@@ -2263,9 +2255,8 @@ export function SettingsWindow({
                 </div>
                 <button
                   type="button"
-                  className={`settings-btn ${
-                    confirmReset ? "settings-btn--danger" : "settings-btn--secondary"
-                  }`}
+                  className={`settings-btn ${confirmReset ? "settings-btn--danger" : "settings-btn--secondary"
+                    }`}
                   onClick={handleResetClick}
                 >
                   <RotateCcw size={14} strokeWidth={2.2} />
