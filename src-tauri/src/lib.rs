@@ -2512,16 +2512,23 @@ async fn play_fallback_media() -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_widgets_window_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+fn set_widgets_window_visible(
+    app: tauri::AppHandle,
+    state: State<'_, OverlayState>,
+    visible: bool,
+) -> Result<(), String> {
     if let Some(widgets) = app.get_webview_window("widgets") {
+        let was_visible = widgets.is_visible().unwrap_or(false);
         if visible {
-            let _ = widgets.show();
-            let _ = widgets.set_always_on_top(false);
-            let _ = widgets.set_always_on_bottom(true);
-            #[cfg(target_os = "windows")]
-            pin_widgets_to_desktop(&widgets);
+            if !was_visible {
+                let _ = widgets.show();
+                let _ = widgets.set_always_on_top(false);
+                let _ = widgets.set_always_on_bottom(true);
+                #[cfg(target_os = "windows")]
+                pin_widgets_to_desktop(&widgets, &state.widgets_ignore_cursor);
+            }
         } else {
-            let _ = widgets.set_ignore_cursor_events(true);
+            let _ = apply_widgets_ignore_cursor(&widgets, &state.widgets_ignore_cursor, true);
             let _ = widgets.hide();
         }
     }
@@ -3664,8 +3671,20 @@ fn apply_widgets_ignore_cursor(
     cached: &AtomicBool,
     ignore: bool,
 ) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let os_transparent = window
+        .hwnd()
+        .ok()
+        .map(|hwnd| unsafe {
+            let ex_style = GetWindowLongPtrW(hwnd.0 as isize, GWL_EXSTYLE);
+            (ex_style & WS_EX_TRANSPARENT) != 0
+        });
+    #[cfg(not(target_os = "windows"))]
+    let os_transparent: Option<bool> = None;
+
     let previous = cached.load(Ordering::Relaxed);
-    if previous == ignore {
+    let already_synced = previous == ignore && os_transparent.map_or(true, |actual| actual == ignore);
+    if already_synced {
         return Ok(());
     }
     window
@@ -3689,15 +3708,21 @@ fn apply_widgets_ignore_cursor(
 }
 
 #[cfg(target_os = "windows")]
-fn pin_widgets_to_desktop(widgets: &WebviewWindow) {
+fn pin_widgets_to_desktop(widgets: &WebviewWindow, ignore_cursor_cache: &AtomicBool) {
     if let Ok(hwnd) = widgets.hwnd() {
         let raw = hwnd.0 as isize;
+        let should_ignore = ignore_cursor_cache.load(Ordering::Relaxed);
         unsafe {
-            // Mark as layered click-through tool window (not in Alt+Tab or taskbar).
+            // Preserve the cached WS_EX_TRANSPARENT state so pinning never desyncs hit-testing.
             let ex_style = GetWindowLongPtrW(raw, GWL_EXSTYLE);
-            let next_style = (ex_style | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT)
-                & !WS_EX_APPWINDOW;
+            let next_style = if should_ignore {
+                (ex_style | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                    & !WS_EX_APPWINDOW
+            } else {
+                (ex_style | WS_EX_TOOLWINDOW) & !(WS_EX_TRANSPARENT | WS_EX_APPWINDOW)
+            };
             SetWindowLongPtrW(raw, GWL_EXSTYLE, next_style);
+            ignore_cursor_cache.store(should_ignore, Ordering::SeqCst);
 
             // Owner-parent to the desktop shell host (Progman / WorkerW holding SHELLDLL_DefView)
             // so Win+D / 3-finger swipe down keeps widgets above desktop icons & below normal apps.
@@ -4106,7 +4131,7 @@ pub fn run() {
                 let _ = widgets.set_ignore_cursor_events(true);
                 let _ = widgets.hide();
                 #[cfg(target_os = "windows")]
-                pin_widgets_to_desktop(&widgets);
+                pin_widgets_to_desktop(&widgets, &monitor_state.widgets_ignore_cursor);
             }
 
             spawn_cursor_click_through_monitor(app.handle().clone(), monitor_state);

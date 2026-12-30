@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { MoveDiagonal2, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { MoveDiagonal2, Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { BatteryWidget } from "./widgets/BatteryWidget";
 import { ClockWidget } from "./widgets/ClockWidget";
 import { MediaWidget } from "./widgets/MediaWidget";
@@ -83,12 +83,15 @@ export function WidgetsLayer({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const lastCursorRef = useRef<{ x: number; y: number } | null>(null);
+  const ignoringRef = useRef<boolean | null>(null);
+  const draggingWidgetId = activeId;
 
   const MENU_EST_WIDTH = 228;
   const MENU_EST_HEIGHT = 316;
 
   // Helper to push exact widget + open context menu rects to Rust hit-testing.
+  // Keeps Rust's 50ms Win32 monitor from re-enabling WS_EX_TRANSPARENT while
+  // a context menu, edit mode, or drag is active.
   const syncHitRegionsNow = useCallback(
     (menuState: ContextMenuState | null, nextEditMode = editMode) => {
       if (!anyWidgetVisible) {
@@ -130,98 +133,70 @@ export function WidgetsLayer({
         );
       }
 
-      void invoke("set_widgets_window_visible", { visible: true }).catch(() => {});
-      // Never force editMode:true for contextMenu — keep desktop areas click-through!
+      // Never call set_widgets_window_visible(true) here — App.tsx manages visibility
+      // transitions so opening the context menu, resizing, or changing shape never re-pins.
       void invoke("update_widgets_hit_regions", {
         rects,
-        editMode: nextEditMode,
+        editMode: Boolean(nextEditMode || menuState !== null || draggingWidgetId !== null),
       }).catch(() => {
         // Running outside Tauri.
       });
     },
-    [activeId, anyWidgetVisible, editMode, layout, liveRect, widgetsVisible]
+    [activeId, anyWidgetVisible, draggingWidgetId, editMode, layout, liveRect, widgetsVisible]
   );
 
-  // Immediately re-evaluate ignoreCursorEvents for current pointer position.
-  const reevaluateCursorCapture = useCallback(
-    (menuOpen: boolean, nextEditMode = editMode) => {
-      if (nextEditMode) {
-        void getCurrentWebviewWindow()
-          .setIgnoreCursorEvents(false)
-          .catch(() => {});
-        return;
-      }
-
-      const pos = lastCursorRef.current;
-      if (!pos) return;
-      const el = document.elementFromPoint(pos.x, pos.y) as HTMLElement | null;
-      const overInteractive = Boolean(
-        el?.closest('[data-interactive="true"]') ||
-          (menuOpen && menuRef.current && el && menuRef.current.contains(el))
-      );
-
-      void getCurrentWebviewWindow()
-        .setIgnoreCursorEvents(!overInteractive)
-        .catch(() => {});
-    },
-    [editMode]
-  );
-
-  // Track pointer over widgets / context menu so interactive zones never slip into click-through.
+  // Single state-driven interactive lock (no competing per-widget onMouseEnter / onMouseLeave).
   useEffect(() => {
-    const handleMouseMove = (event: MouseEvent) => {
-      lastCursorRef.current = { x: event.clientX, y: event.clientY };
-      if (editMode) return;
-      const target = event.target as HTMLElement | null;
-      const overInteractive = Boolean(target?.closest('[data-interactive="true"]'));
-      if (overInteractive) {
-        void getCurrentWebviewWindow()
-          .setIgnoreCursorEvents(false)
-          .catch(() => {});
-      }
+    const win = getCurrentWebviewWindow();
+    const applyIgnore = (ignore: boolean) => {
+      if (ignoringRef.current === ignore) return;
+      ignoringRef.current = ignore;
+      void win.setIgnoreCursorEvents(ignore).catch(() => {
+        // Running outside Tauri.
+      });
     };
-    window.addEventListener("mousemove", handleMouseMove, { passive: true });
-    return () => window.removeEventListener("mousemove", handleMouseMove);
-  }, [editMode]);
 
-  // Dismiss context menu cleanly on outside pointerdown, Escape, or window blur (desktop click).
+    // ALWAYS keep the window clickable when editing, dragging, or showing the menu.
+    if (editMode || contextMenu !== null || draggingWidgetId !== null) {
+      applyIgnore(false);
+      return;
+    }
+
+    const onMove = (e: MouseEvent) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const overInteractive = Boolean(el?.closest('[data-interactive="true"]'));
+      applyIgnore(!overInteractive);
+    };
+
+    window.addEventListener("mousemove", onMove, { passive: true });
+    return () => window.removeEventListener("mousemove", onMove);
+  }, [editMode, contextMenu, draggingWidgetId]);
+
+  // Dismiss context menu cleanly on outside bubble-phase mousedown or Escape.
+  // Never use capture-phase pointerdown, which can unmount the menu before button onClick fires.
   useEffect(() => {
     if (!contextMenu) return;
 
-    // Ensure menu captures clicks immediately upon opening.
-    void getCurrentWebviewWindow()
-      .setIgnoreCursorEvents(false)
-      .catch(() => {});
-
-    const handlePointerDown = (e: PointerEvent) => {
+    const onOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setContextMenu(null);
         syncHitRegionsNow(null, editMode);
-        reevaluateCursorCapture(false, editMode);
       }
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setContextMenu(null);
         syncHitRegionsNow(null, editMode);
-        reevaluateCursorCapture(false, editMode);
       }
     };
-    const handleWindowBlur = () => {
-      setContextMenu(null);
-      syncHitRegionsNow(null, editMode);
-      reevaluateCursorCapture(false, editMode);
-    };
 
-    window.addEventListener("pointerdown", handlePointerDown, true);
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEsc);
     return () => {
-      window.removeEventListener("pointerdown", handlePointerDown, true);
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
     };
-  }, [contextMenu, editMode, reevaluateCursorCapture, syncHitRegionsNow]);
+  }, [contextMenu, editMode, syncHitRegionsNow]);
 
   // Sync visible widget + context menu rects to Rust for 50ms Win32 click-through hit-testing.
   useEffect(() => {
@@ -261,12 +236,18 @@ export function WidgetsLayer({
   const applySizeOverride = (id: WidgetId, size: WidgetSizePreset) => {
     const target = getPresetWidgetSize(id, size);
     const current = layout[id];
-    const nextRect = clampWidgetRect(id, {
-      x: current.x,
-      y: current.y,
+    const vw = window.innerWidth || 1440;
+    const vh = window.innerHeight || 720;
+    // Keep saved top-left (x, y) anchored; only softly clamp if enlarged widget overflows edge.
+    const nextX = Math.max(0, Math.min(current.x, Math.max(0, vw - target.width - 16)));
+    const nextY = Math.max(0, Math.min(current.y, Math.max(0, vh - target.height - 16)));
+    const nextRect: WidgetRect = {
+      x: Math.round(nextX),
+      y: Math.round(nextY),
       width: target.width,
       height: target.height,
-    });
+    };
+    prevSizesRef.current[id] = size;
     updateWidgetRect(id, nextRect, true);
 
     if (!onUpdateSettings) return;
@@ -286,6 +267,40 @@ export function WidgetsLayer({
       return { ...prev, widgetOverrides: nextOverrides };
     });
   };
+
+  // Sync size preset changes triggered from SettingsWindow using the REAL desktop viewport,
+  // preserving every widget's anchored top-left (x, y) coordinate.
+  const prevSizesRef = useRef<Record<string, WidgetSizePreset>>({});
+  useEffect(() => {
+    const vw = window.innerWidth || 1440;
+    const vh = window.innerHeight || 720;
+
+    for (const id of WIDGET_IDS) {
+      const nextSize = resolveWidgetSize(id, settings);
+      const prevSize = prevSizesRef.current[id];
+      if (prevSize === undefined) {
+        prevSizesRef.current[id] = nextSize;
+        continue;
+      }
+      if (prevSize !== nextSize) {
+        prevSizesRef.current[id] = nextSize;
+        const target = getPresetWidgetSize(id, nextSize);
+        const current = layout[id];
+        const nextX = Math.max(0, Math.min(current.x, Math.max(0, vw - target.width - 16)));
+        const nextY = Math.max(0, Math.min(current.y, Math.max(0, vh - target.height - 16)));
+        updateWidgetRect(
+          id,
+          {
+            x: Math.round(nextX),
+            y: Math.round(nextY),
+            width: target.width,
+            height: target.height,
+          },
+          true
+        );
+      }
+    }
+  }, [layout, settings, updateWidgetRect]);
 
   const beginInteraction = (
     event: ReactPointerEvent<HTMLElement>,
@@ -354,7 +369,6 @@ export function WidgetsLayer({
   const handleRemoveWidget = (id: WidgetId) => {
     setContextMenu(null);
     syncHitRegionsNow(null, editMode);
-    reevaluateCursorCapture(false, editMode);
     if (!onUpdateSettings) return;
     onUpdateSettings((prev) => ({
       ...prev,
@@ -366,11 +380,15 @@ export function WidgetsLayer({
   };
 
   const handleEditWidget = () => {
-    const nextEdit = true;
+    const nextEdit = !editMode;
     setContextMenu(null);
     setEditMode(nextEdit);
     syncHitRegionsNow(null, nextEdit);
-    reevaluateCursorCapture(false, nextEdit);
+  };
+
+  const handleCloseMenu = () => {
+    setContextMenu(null);
+    syncHitRegionsNow(null, editMode);
   };
 
   const handleContextMenu = (event: ReactMouseEvent<HTMLElement>, id: WidgetId) => {
@@ -383,11 +401,7 @@ export function WidgetsLayer({
       x: Math.min(maxX, Math.max(8, event.clientX)),
       y: Math.min(maxY, Math.max(8, event.clientY)),
     };
-    lastCursorRef.current = { x: event.clientX, y: event.clientY };
     setContextMenu(nextMenu);
-    void getCurrentWebviewWindow()
-      .setIgnoreCursorEvents(false)
-      .catch(() => {});
     syncHitRegionsNow(nextMenu, editMode);
   };
 
@@ -589,46 +603,58 @@ export function WidgetsLayer({
             style={{
               left: `${contextMenu.x}px`,
               top: `${contextMenu.y}px`,
-              zIndex: 9999,
+              position: "fixed",
+              zIndex: 99999,
               pointerEvents: "auto",
             }}
-            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-            }}
-            onMouseEnter={() => {
-              void getCurrentWebviewWindow()
-                .setIgnoreCursorEvents(false)
-                .catch(() => {});
             }}
             role="menu"
             aria-label={`${WIDGET_CONSTRAINTS[contextMenu.id].label} options`}
           >
             <div className="widget-ctx-header">
               <span>{WIDGET_CONSTRAINTS[contextMenu.id].label}</span>
-              {settings.widgetOverrides?.[contextMenu.id]?.shape && (
+              <div className="widget-ctx-header-actions">
+                {settings.widgetOverrides?.[contextMenu.id]?.shape && (
+                  <button
+                    type="button"
+                    className="widget-ctx-reset"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      applyShapeOverride(contextMenu.id, null);
+                    }}
+                    title="Use global shape"
+                    aria-label="Reset shape to global"
+                  >
+                    <RotateCcw size={11} strokeWidth={2.3} />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="widget-ctx-reset"
-                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    applyShapeOverride(contextMenu.id, null);
+                    handleCloseMenu();
                   }}
-                  title="Use global shape"
+                  title="Close menu"
+                  aria-label="Close widget menu"
                 >
-                  <RotateCcw size={11} strokeWidth={2.3} />
+                  <X size={12} strokeWidth={2.3} />
                 </button>
-              )}
+              </div>
             </div>
 
             <div className="widget-ctx-actions">
               <button
                 type="button"
                 className="widget-ctx-action"
-                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleEditWidget();
@@ -636,12 +662,12 @@ export function WidgetsLayer({
                 role="menuitem"
               >
                 <Pencil size={13} strokeWidth={2.2} aria-hidden="true" />
-                <span>{editMode ? "Editing Active" : "Edit Widget"}</span>
+                <span>{editMode ? "Done Editing" : "Edit Widget"}</span>
               </button>
               <button
                 type="button"
                 className="widget-ctx-action is-danger"
-                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleRemoveWidget(contextMenu.id);
@@ -662,7 +688,7 @@ export function WidgetsLayer({
                     key={opt.id}
                     type="button"
                     className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       applyShapeOverride(contextMenu.id, opt.id);
@@ -683,7 +709,7 @@ export function WidgetsLayer({
                     key={preset.id}
                     type="button"
                     className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       applySizeOverride(contextMenu.id, preset.id);

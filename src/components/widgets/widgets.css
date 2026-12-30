@@ -830,7 +830,8 @@
 }
 
 .widget-frame {
-  position: absolute;
+  position: fixed;
+  transform-origin: top left;
   pointer-events: auto;
   border-radius: var(--radius-lg);
 }
@@ -1961,7 +1962,7 @@
 
 .widget-context-menu {
   position: fixed;
-  z-index: 9999;
+  z-index: 99999;
   width: 224px;
   padding: 10px;
   border-radius: 18px;
@@ -1976,10 +1977,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
   font-weight: 700;
   color: var(--text-primary);
   padding: 0 2px;
+}
+
+.widget-ctx-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .widget-ctx-reset {

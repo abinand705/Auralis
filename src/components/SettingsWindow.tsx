@@ -48,8 +48,6 @@ import {
 } from "../utils/settings";
 import { getMusicPlatformMeta, MUSIC_PLATFORMS } from "../utils/music";
 import {
-  clampWidgetRect,
-  getPresetWidgetSize,
   requestResetWidgetLayout,
   useWidgetLayout,
   type WidgetId,
@@ -538,9 +536,7 @@ export function SettingsWindow({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmLayoutReset, setConfirmLayoutReset] = useState(false);
   const {
-    layout: widgetLayout,
     editMode: widgetEditMode,
-    updateWidgetRect,
     setEditMode: setWidgetEditMode,
   } = useWidgetLayout(false);
 
@@ -556,17 +552,9 @@ export function SettingsWindow({
     });
   };
 
+  // Only update widgetOverrides[id].size here — WidgetsLayer performs the actual resize
+  // against the REAL desktop viewport so widgets never jump from Settings' smaller window size.
   const handleWidgetSizeOverride = (id: WidgetId, size: WidgetSizePreset) => {
-    const target = getPresetWidgetSize(id, size);
-    const current = widgetLayout[id];
-    const nextRect = clampWidgetRect(id, {
-      x: current.x,
-      y: current.y,
-      width: target.width,
-      height: target.height,
-    });
-    updateWidgetRect(id, nextRect, true);
-
     onUpdateSettings((prev) => {
       const nextOverrides = { ...prev.widgetOverrides };
       const existing = { ...(nextOverrides[id] ?? {}) };
