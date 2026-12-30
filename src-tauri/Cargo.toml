@@ -1,6 +1,6 @@
 [package]
 name = "auralis"
-version = "1.0.0"
+version = "1.0.1"
 description = "Auralis — minimalist top-notch desktop shell, widgets, and LAN phone link for Windows"
 authors = ["Abinand E S"]
 edition = "2021"

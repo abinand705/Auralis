@@ -51,7 +51,7 @@ interface SystemAboutInfo {
 }
 
 const FALLBACK_ABOUT: SystemAboutInfo = {
-  appVersion: "0.1.0",
+  appVersion: "1.0.1",
   osName: "Windows 11",
   arch: "x86_64",
   hostname: "Local PC",
