@@ -4,8 +4,10 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MoveDiagonal2, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { BatteryWidget } from "./widgets/BatteryWidget";
 import { ClockWidget } from "./widgets/ClockWidget";
@@ -80,25 +82,15 @@ export function WidgetsLayer({
   const [liveRect, setLiveRect] = useState<WidgetRect | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const lastCursorRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Dismiss context menu on Escape or click outside.
-  useEffect(() => {
-    if (!contextMenu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setContextMenu(null);
-    };
-    const onClick = () => setContextMenu(null);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onClick);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onClick);
-    };
-  }, [contextMenu]);
+  const MENU_EST_WIDTH = 228;
+  const MENU_EST_HEIGHT = 316;
 
-  // Sync visible widget rects to Rust for 50ms Win32 click-through hit-testing.
-  useEffect(() => {
-    const syncHitRegions = () => {
+  // Helper to push exact widget + open context menu rects to Rust hit-testing.
+  const syncHitRegionsNow = useCallback(
+    (menuState: ContextMenuState | null, nextEditMode = editMode) => {
       if (!anyWidgetVisible) {
         void invoke("update_widgets_hit_regions", {
           rects: [],
@@ -109,7 +101,6 @@ export function WidgetsLayer({
       }
 
       const visibleIds = WIDGET_IDS.filter((id) => widgetsVisible[id]);
-
       const rects = visibleIds.map((id) => {
         const r = activeId === id && liveRect ? liveRect : layout[id];
         return {
@@ -120,28 +111,133 @@ export function WidgetsLayer({
         };
       });
 
-      if (contextMenu) {
-        rects.push({
-          x: contextMenu.x,
-          y: contextMenu.y,
-          width: 232,
-          height: 312,
-        });
+      if (menuState) {
+        const measured = menuRef.current?.getBoundingClientRect();
+        rects.push(
+          measured && measured.width > 0 && measured.height > 0
+            ? {
+                x: measured.left,
+                y: measured.top,
+                width: measured.width,
+                height: measured.height,
+              }
+            : {
+                x: menuState.x,
+                y: menuState.y,
+                width: MENU_EST_WIDTH,
+                height: MENU_EST_HEIGHT,
+              }
+        );
       }
 
       void invoke("set_widgets_window_visible", { visible: true }).catch(() => {});
+      // Never force editMode:true for contextMenu — keep desktop areas click-through!
       void invoke("update_widgets_hit_regions", {
         rects,
-        editMode: editMode || Boolean(contextMenu),
+        editMode: nextEditMode,
       }).catch(() => {
         // Running outside Tauri.
       });
+    },
+    [activeId, anyWidgetVisible, editMode, layout, liveRect, widgetsVisible]
+  );
+
+  // Immediately re-evaluate ignoreCursorEvents for current pointer position.
+  const reevaluateCursorCapture = useCallback(
+    (menuOpen: boolean, nextEditMode = editMode) => {
+      if (nextEditMode) {
+        void getCurrentWebviewWindow()
+          .setIgnoreCursorEvents(false)
+          .catch(() => {});
+        return;
+      }
+
+      const pos = lastCursorRef.current;
+      if (!pos) return;
+      const el = document.elementFromPoint(pos.x, pos.y) as HTMLElement | null;
+      const overInteractive = Boolean(
+        el?.closest('[data-interactive="true"]') ||
+          (menuOpen && menuRef.current && el && menuRef.current.contains(el))
+      );
+
+      void getCurrentWebviewWindow()
+        .setIgnoreCursorEvents(!overInteractive)
+        .catch(() => {});
+    },
+    [editMode]
+  );
+
+  // Track pointer over widgets / context menu so interactive zones never slip into click-through.
+  useEffect(() => {
+    const handleMouseMove = (event: MouseEvent) => {
+      lastCursorRef.current = { x: event.clientX, y: event.clientY };
+      if (editMode) return;
+      const target = event.target as HTMLElement | null;
+      const overInteractive = Boolean(target?.closest('[data-interactive="true"]'));
+      if (overInteractive) {
+        void getCurrentWebviewWindow()
+          .setIgnoreCursorEvents(false)
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("mousemove", handleMouseMove, { passive: true });
+    return () => window.removeEventListener("mousemove", handleMouseMove);
+  }, [editMode]);
+
+  // Dismiss context menu cleanly on outside pointerdown, Escape, or window blur (desktop click).
+  useEffect(() => {
+    if (!contextMenu) return;
+
+    // Ensure menu captures clicks immediately upon opening.
+    void getCurrentWebviewWindow()
+      .setIgnoreCursorEvents(false)
+      .catch(() => {});
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setContextMenu(null);
+        syncHitRegionsNow(null, editMode);
+        reevaluateCursorCapture(false, editMode);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setContextMenu(null);
+        syncHitRegionsNow(null, editMode);
+        reevaluateCursorCapture(false, editMode);
+      }
+    };
+    const handleWindowBlur = () => {
+      setContextMenu(null);
+      syncHitRegionsNow(null, editMode);
+      reevaluateCursorCapture(false, editMode);
     };
 
-    syncHitRegions();
-    window.addEventListener("resize", syncHitRegions);
-    return () => window.removeEventListener("resize", syncHitRegions);
-  }, [activeId, anyWidgetVisible, contextMenu, editMode, layout, liveRect, widgetsVisible]);
+    window.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("blur", handleWindowBlur);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, [contextMenu, editMode, reevaluateCursorCapture, syncHitRegionsNow]);
+
+  // Sync visible widget + context menu rects to Rust for 50ms Win32 click-through hit-testing.
+  useEffect(() => {
+    syncHitRegionsNow(contextMenu, editMode);
+    // Re-sync after paint if contextMenu just mounted so measured rect is exact.
+    let raf = 0;
+    if (contextMenu) {
+      raf = window.requestAnimationFrame(() => syncHitRegionsNow(contextMenu, editMode));
+    }
+    const onResize = () => syncHitRegionsNow(contextMenu, editMode);
+    window.addEventListener("resize", onResize);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [contextMenu, editMode, syncHitRegionsNow]);
 
   const applyShapeOverride = (id: WidgetId, shape: WidgetShapeId | null) => {
     if (!onUpdateSettings) return;
@@ -257,6 +353,8 @@ export function WidgetsLayer({
 
   const handleRemoveWidget = (id: WidgetId) => {
     setContextMenu(null);
+    syncHitRegionsNow(null, editMode);
+    reevaluateCursorCapture(false, editMode);
     if (!onUpdateSettings) return;
     onUpdateSettings((prev) => ({
       ...prev,
@@ -268,21 +366,29 @@ export function WidgetsLayer({
   };
 
   const handleEditWidget = () => {
-    if (!editMode) {
-      setEditMode(true);
-    }
+    const nextEdit = true;
+    setContextMenu(null);
+    setEditMode(nextEdit);
+    syncHitRegionsNow(null, nextEdit);
+    reevaluateCursorCapture(false, nextEdit);
   };
 
   const handleContextMenu = (event: ReactMouseEvent<HTMLElement>, id: WidgetId) => {
     event.preventDefault();
     event.stopPropagation();
-    const maxX = Math.max(8, (window.innerWidth || 1440) - 244);
-    const maxY = Math.max(8, (window.innerHeight || 720) - 320);
-    setContextMenu({
+    const maxX = Math.max(8, (window.innerWidth || 1440) - MENU_EST_WIDTH - 8);
+    const maxY = Math.max(8, (window.innerHeight || 720) - MENU_EST_HEIGHT - 8);
+    const nextMenu: ContextMenuState = {
       id,
       x: Math.min(maxX, Math.max(8, event.clientX)),
       y: Math.min(maxY, Math.max(8, event.clientY)),
-    });
+    };
+    lastCursorRef.current = { x: event.clientX, y: event.clientY };
+    setContextMenu(nextMenu);
+    void getCurrentWebviewWindow()
+      .setIgnoreCursorEvents(false)
+      .catch(() => {});
+    syncHitRegionsNow(nextMenu, editMode);
   };
 
   const shapeFor = (id: WidgetId) => resolveWidgetShape(id, settings);
@@ -384,6 +490,7 @@ export function WidgetsLayer({
         return (
           <div
             key={id}
+            data-interactive="true"
             className={`widget-frame${isInteracting ? " is-interacting" : ""}`}
             style={frameStyle}
             onContextMenu={(e) => handleContextMenu(e, id)}
@@ -473,84 +580,123 @@ export function WidgetsLayer({
         );
       })}
 
-      {contextMenu && (
-        <div
-          className="widget-context-menu m3-glass"
-          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
-          onPointerDown={(e) => e.stopPropagation()}
-          role="menu"
-          aria-label={`${WIDGET_CONSTRAINTS[contextMenu.id].label} options`}
-        >
-          <div className="widget-ctx-header">
-            <span>{WIDGET_CONSTRAINTS[contextMenu.id].label}</span>
-            {settings.widgetOverrides?.[contextMenu.id]?.shape && (
+      {contextMenu &&
+        createPortal(
+          <div
+            ref={menuRef}
+            data-interactive="true"
+            className="widget-context-menu m3-glass"
+            style={{
+              left: `${contextMenu.x}px`,
+              top: `${contextMenu.y}px`,
+              zIndex: 9999,
+              pointerEvents: "auto",
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onMouseEnter={() => {
+              void getCurrentWebviewWindow()
+                .setIgnoreCursorEvents(false)
+                .catch(() => {});
+            }}
+            role="menu"
+            aria-label={`${WIDGET_CONSTRAINTS[contextMenu.id].label} options`}
+          >
+            <div className="widget-ctx-header">
+              <span>{WIDGET_CONSTRAINTS[contextMenu.id].label}</span>
+              {settings.widgetOverrides?.[contextMenu.id]?.shape && (
+                <button
+                  type="button"
+                  className="widget-ctx-reset"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    applyShapeOverride(contextMenu.id, null);
+                  }}
+                  title="Use global shape"
+                >
+                  <RotateCcw size={11} strokeWidth={2.3} />
+                </button>
+              )}
+            </div>
+
+            <div className="widget-ctx-actions">
               <button
                 type="button"
-                className="widget-ctx-reset"
-                onClick={() => applyShapeOverride(contextMenu.id, null)}
-                title="Use global shape"
+                className="widget-ctx-action"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleEditWidget();
+                }}
+                role="menuitem"
               >
-                <RotateCcw size={11} strokeWidth={2.3} />
+                <Pencil size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{editMode ? "Editing Active" : "Edit Widget"}</span>
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                className="widget-ctx-action is-danger"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleRemoveWidget(contextMenu.id);
+                }}
+                role="menuitem"
+              >
+                <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>Remove Widget</span>
+              </button>
+            </div>
 
-          <div className="widget-ctx-actions">
-            <button
-              type="button"
-              className="widget-ctx-action"
-              onClick={handleEditWidget}
-              role="menuitem"
-            >
-              <Pencil size={13} strokeWidth={2.2} aria-hidden="true" />
-              <span>{editMode ? "Editing Active" : "Edit Widget"}</span>
-            </button>
-            <button
-              type="button"
-              className="widget-ctx-action is-danger"
-              onClick={() => handleRemoveWidget(contextMenu.id)}
-              role="menuitem"
-            >
-              <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
-              <span>Remove Widget</span>
-            </button>
-          </div>
+            <div className="widget-ctx-label">Shape</div>
+            <div className="widget-ctx-shapes">
+              {WIDGET_SHAPE_OPTIONS.map((opt) => {
+                const isSelected = shapeFor(contextMenu.id) === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      applyShapeOverride(contextMenu.id, opt.id);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="widget-ctx-label">Shape</div>
-          <div className="widget-ctx-shapes">
-            {WIDGET_SHAPE_OPTIONS.map((opt) => {
-              const isSelected = shapeFor(contextMenu.id) === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
-                  onClick={() => applyShapeOverride(contextMenu.id, opt.id)}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="widget-ctx-label">Size Preset</div>
-          <div className="widget-ctx-sizes">
-            {WIDGET_SIZE_PRESETS.map((preset) => {
-              const isSelected = resolveWidgetSize(contextMenu.id, settings) === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
-                  onClick={() => applySizeOverride(contextMenu.id, preset.id)}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+            <div className="widget-ctx-label">Size Preset</div>
+            <div className="widget-ctx-sizes">
+              {WIDGET_SIZE_PRESETS.map((preset) => {
+                const isSelected = resolveWidgetSize(contextMenu.id, settings) === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`widget-ctx-chip${isSelected ? " is-active" : ""}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      applySizeOverride(contextMenu.id, preset.id);
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
