@@ -834,6 +834,10 @@
   transform-origin: top left;
   pointer-events: auto;
   border-radius: var(--radius-lg);
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: layout paint;
 }
 
 .widget-frame > .widget-card {
@@ -1105,6 +1109,10 @@
   color: var(--text-primary);
   filter: drop-shadow(0 6px 18px rgba(15, 23, 42, 0.14));
   transition: filter var(--duration-normal) var(--ease-standard);
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: layout paint;
 }
 
 [data-theme="dark"] .organic-surface {

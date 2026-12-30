@@ -7,7 +7,6 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MoveDiagonal2, Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { BatteryWidget } from "./widgets/BatteryWidget";
 import { ClockWidget } from "./widgets/ClockWidget";
@@ -83,7 +82,6 @@ export function WidgetsLayer({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const ignoringRef = useRef<boolean | null>(null);
   const draggingWidgetId = activeId;
 
   const MENU_EST_WIDTH = 228;
@@ -145,35 +143,10 @@ export function WidgetsLayer({
     [activeId, anyWidgetVisible, draggingWidgetId, editMode, layout, liveRect, widgetsVisible]
   );
 
-  // Single state-driven interactive lock (no competing per-widget onMouseEnter / onMouseLeave).
-  useEffect(() => {
-    const win = getCurrentWebviewWindow();
-    const applyIgnore = (ignore: boolean) => {
-      if (ignoringRef.current === ignore) return;
-      ignoringRef.current = ignore;
-      void win.setIgnoreCursorEvents(ignore).catch(() => {
-        // Running outside Tauri.
-      });
-    };
-
-    // ALWAYS keep the window clickable when editing, dragging, or showing the menu.
-    if (editMode || contextMenu !== null || draggingWidgetId !== null) {
-      applyIgnore(false);
-      return;
-    }
-
-    const onMove = (e: MouseEvent) => {
-      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-      const overInteractive = Boolean(el?.closest('[data-interactive="true"]'));
-      applyIgnore(!overInteractive);
-    };
-
-    window.addEventListener("mousemove", onMove, { passive: true });
-    return () => window.removeEventListener("mousemove", onMove);
-  }, [editMode, contextMenu, draggingWidgetId]);
-
   // Dismiss context menu cleanly on outside bubble-phase mousedown or Escape.
   // Never use capture-phase pointerdown, which can unmount the menu before button onClick fires.
+  // Note: Rust's 50ms cursor monitor is the SINGLE owner of WS_EX_TRANSPARENT — JS only syncs
+  // `rects` and `editMode` via `update_widgets_hit_regions` so the two never fight or flash.
   useEffect(() => {
     if (!contextMenu) return;
 

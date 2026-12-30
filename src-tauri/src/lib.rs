@@ -3672,39 +3672,42 @@ fn apply_widgets_ignore_cursor(
     ignore: bool,
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let os_transparent = window
-        .hwnd()
-        .ok()
-        .map(|hwnd| unsafe {
-            let ex_style = GetWindowLongPtrW(hwnd.0 as isize, GWL_EXSTYLE);
-            (ex_style & WS_EX_TRANSPARENT) != 0
-        });
-    #[cfg(not(target_os = "windows"))]
-    let os_transparent: Option<bool> = None;
-
-    let previous = cached.load(Ordering::Relaxed);
-    let already_synced = previous == ignore && os_transparent.map_or(true, |actual| actual == ignore);
-    if already_synced {
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            let raw = hwnd.0 as isize;
+            unsafe {
+                let ex_style = GetWindowLongPtrW(raw, GWL_EXSTYLE);
+                let next_style = if ignore {
+                    (ex_style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)
+                        & !WS_EX_APPWINDOW
+                } else {
+                    (ex_style | WS_EX_TOOLWINDOW) & !(WS_EX_TRANSPARENT | WS_EX_APPWINDOW)
+                };
+                // Only flip the single WS_EX_TRANSPARENT bit when it actually differs.
+                // Never call SWP_FRAMECHANGED, RedrawWindow, or hide/show here — and avoid
+                // calling Tauri's set_ignore_cursor_events on top of SetWindowLongPtrW so
+                // WebView2 never flashes/repaints all widgets simultaneously.
+                if next_style != ex_style {
+                    SetWindowLongPtrW(raw, GWL_EXSTYLE, next_style);
+                }
+            }
+        }
+        cached.store(ignore, Ordering::SeqCst);
         return Ok(());
     }
-    window
-        .set_ignore_cursor_events(ignore)
-        .map_err(|e| format!("Failed to update widgets click-through: {e}"))?;
-    #[cfg(target_os = "windows")]
-    if let Ok(hwnd) = window.hwnd() {
-        let raw = hwnd.0 as isize;
-        unsafe {
-            let ex_style = GetWindowLongPtrW(raw, GWL_EXSTYLE);
-            let next_style = if ignore {
-                (ex_style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW
-            } else {
-                (ex_style | WS_EX_TOOLWINDOW) & !(WS_EX_TRANSPARENT | WS_EX_APPWINDOW)
-            };
-            SetWindowLongPtrW(raw, GWL_EXSTYLE, next_style);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let previous = cached.load(Ordering::Relaxed);
+        if previous == ignore {
+            return Ok(());
         }
+        window
+            .set_ignore_cursor_events(ignore)
+            .map_err(|e| format!("Failed to update widgets click-through: {e}"))?;
+        cached.store(ignore, Ordering::SeqCst);
+        Ok(())
     }
-    cached.store(ignore, Ordering::SeqCst);
-    Ok(())
 }
 
 #[cfg(target_os = "windows")]
