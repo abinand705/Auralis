@@ -3183,7 +3183,7 @@ async fn get_real_location(
 ) -> Result<RealLocationResult, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
-        .user_agent("AuralisDesktop/1.0.1")
+        .user_agent("AuralisDesktop/1.1.0")
         .build()
         .map_err(|e| format!("Network client error: {e}"))?;
 

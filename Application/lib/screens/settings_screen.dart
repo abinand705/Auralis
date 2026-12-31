@@ -63,7 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     ),
   );
 
-  String _appVersion = '1.0.0';
+  String _appVersion = '1.1.0';
   bool _checkingUpdates = false;
   bool _sendingFeedback = false;
   String? _feedbackError;

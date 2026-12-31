@@ -658,7 +658,7 @@ export function SettingsWindow({
   };
 
   const handleDownloadMobileApp = () => {
-    const url = "https://github.com/abinand705/Auralis/releases/download/v1.0.0/app-release.apk";
+    const url = "https://github.com/abinand705/Auralis/releases/download/v1.1.0/app-release.apk";
     void invoke("open_external_url", { url }).catch(() => {
       window.open(url, "_blank", "noopener,noreferrer");
     });
