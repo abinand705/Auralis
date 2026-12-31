@@ -14,6 +14,7 @@ import {
   Smartphone,
   Sparkles,
 } from "lucide-react";
+import { DocsSection } from "./components/DocsSection";
 import { HeroMockup } from "./components/HeroMockup";
 import { Modal, type ModalInfo } from "./components/Modal";
 import { Navbar } from "./components/Navbar";
@@ -413,6 +414,8 @@ export function App() {
             </article>
           </div>
         </section>
+
+        <DocsSection />
       </main>
 
       {/* Minimal Footer */}
@@ -441,6 +444,9 @@ export function App() {
             </a>
             <a href="#download" className="transition-colors hover:text-[#EDF2F0]">
               Download
+            </a>
+            <a href="#docs" className="transition-colors hover:text-[#EDF2F0]">
+              Docs &amp; Legal
             </a>
           </nav>
         </div>

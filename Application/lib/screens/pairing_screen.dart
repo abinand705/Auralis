@@ -1,20 +1,25 @@
-import 'package:flutter/material.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../core/storage/local_prefs.dart';
+import '../core/theme/auralis_theme.dart';
 import '../models/paired_pc.dart';
-import '../services/auralis_client.dart';
-import '../theme/auralis_theme.dart';
+import '../widgets/glass_card.dart';
 
 class PairingScreen extends StatefulWidget {
   const PairingScreen({
     super.key,
-    required this.client,
+    required this.prefs,
     required this.onPaired,
   });
 
-  final AuralisClient client;
-  final VoidCallback onPaired;
+  final LocalPrefs prefs;
+  final void Function(PairedPc pc) onPaired;
 
   @override
   State<PairingScreen> createState() => _PairingScreenState();
@@ -22,281 +27,177 @@ class PairingScreen extends StatefulWidget {
 
 class _PairingScreenState extends State<PairingScreen> {
   bool _verifying = false;
+  String? _statusMessage;
 
-  Future<void> _completePairing(PairedPc pc) async {
-    if (_verifying) return;
-    setState(() => _verifying = true);
-
-    final reachable = await widget.client.verifyReachable(pc);
-    await widget.client.pair(pc);
+  Future<void> _startScan() async {
+    final permission = await Permission.camera.request();
+    if (!permission.isGranted) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Camera permission is required to scan the QR code.';
+      });
+      return;
+    }
 
     if (!mounted) return;
-    setState(() => _verifying = false);
+    final decoded = await Navigator.of(context).push<PairedPc>(
+      MaterialPageRoute(builder: (_) => const _PlainQrScannerPage()),
+    );
+    if (decoded == null || !mounted) return;
 
-    if (!reachable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Paired ${pc.pcName} (PC appears offline — will auto-reconnect on Wi-Fi).',
-          ),
-        ),
+    await _verifyAndSave(decoded);
+  }
+
+  /// Connects to `ws://<host>:<port>/ws?token=<token>` to verify the token and
+  /// receive the real PC name before persisting the pairing.
+  Future<void> _verifyAndSave(PairedPc candidate) async {
+    if (candidate.host.isEmpty) {
+      setState(() {
+        _statusMessage =
+            'Token-only QR received. PC host could not be resolved on LAN.';
+      });
+      return;
+    }
+
+    setState(() {
+      _verifying = true;
+      _statusMessage = 'Verifying pairing over local Wi-Fi...';
+    });
+
+    String verifiedName = 'Windows PC';
+    WebSocketChannel? channel;
+    StreamSubscription<dynamic>? sub;
+
+    try {
+      channel = WebSocketChannel.connect(candidate.wsUri);
+      final completer = Completer<bool>();
+
+      await channel.ready.timeout(const Duration(seconds: 5));
+      sub = channel.stream.listen(
+        (raw) {
+          if (raw is String) {
+            try {
+              final json = jsonDecode(raw);
+              if (json is Map<String, dynamic> && json['type'] == 'welcome') {
+                final name = (json['pcName'] as String? ?? '').trim();
+                if (name.isNotEmpty) verifiedName = name;
+              }
+            } catch (_) {}
+          }
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onError: (_) {
+          if (!completer.isCompleted) completer.complete(false);
+        },
+        onDone: () {
+          if (!completer.isCompleted) completer.complete(false);
+        },
       );
-    }
 
-    widget.onPaired();
-  }
+      final ok = await completer.future.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => true,
+      );
 
-  Future<void> _openQrScanner() async {
-    final scanned = await Navigator.of(context).push<PairedPc>(
-      MaterialPageRoute(builder: (_) => const _QrScannerView()),
-    );
-    if (scanned != null) {
-      await _completePairing(scanned);
-    }
-  }
+      if (!ok) {
+        if (!mounted) return;
+        setState(() {
+          _verifying = false;
+          _statusMessage = 'Token rejected or PC unreachable.';
+        });
+        return;
+      }
 
-  Future<void> _openManualIpSheet() async {
-    final nameController = TextEditingController(text: 'My Windows PC');
-    final hostController = TextEditingController();
-    final portController = TextEditingController(text: '53318');
-    final tokenController = TextEditingController();
-
-    final result = await showModalBottomSheet<PairedPc>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AuralisColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        side: BorderSide(color: AuralisColors.border),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            22,
-            20,
-            22,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'Enter PC IP Manually',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AuralisColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Find your PC address in Auralis Settings → Phone Drop Zone.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AuralisColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'PC Name'),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: hostController,
-                      keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(
-                        labelText: 'IP Address',
-                        hintText: '192.168.1.42',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 1,
-                    child: TextField(
-                      controller: portController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Port'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: tokenController,
-                decoration: const InputDecoration(
-                  labelText: 'Pairing Token (optional)',
-                ),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: () {
-                  final host = hostController.text.trim();
-                  if (host.isEmpty) return;
-                  final port = int.tryParse(portController.text.trim()) ?? 53318;
-                  Navigator.of(ctx).pop(
-                    PairedPc(
-                      pcName: nameController.text.trim().isEmpty
-                          ? host
-                          : nameController.text.trim(),
-                      host: host,
-                      port: port.clamp(1, 65535),
-                      token: tokenController.text.trim(),
-                    ),
-                  );
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: AuralisColors.mint,
-                  foregroundColor: AuralisColors.mintInk,
-                  minimumSize: const Size.fromHeight(50),
-                  shape: const StadiumBorder(),
-                ),
-                child: const Text(
-                  'Connect PC',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-
-    nameController.dispose();
-    hostController.dispose();
-    portController.dispose();
-    tokenController.dispose();
-
-    if (result != null) {
-      await _completePairing(result);
+      final verifiedPc = candidate.copyWith(pcName: verifiedName);
+      await widget.prefs.savePairedPc(verifiedPc);
+      if (!mounted) return;
+      setState(() {
+        _verifying = false;
+        _statusMessage = null;
+      });
+      widget.onPaired(verifiedPc);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _verifying = false;
+        _statusMessage =
+            'Could not connect to PC. Check that phone and PC are on the same Wi-Fi.';
+      });
+    } finally {
+      await sub?.cancel();
+      await channel?.sink.close();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.7),
-            radius: 1.1,
-            colors: [Color(0xFF1B2B22), AuralisColors.background],
-          ),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 28),
-            child: Column(
-              children: [
-                const Spacer(),
-                Container(
-                  width: 82,
-                  height: 82,
-                  decoration: AuralisTheme.glassCard(
-                    radius: 26,
-                    color: AuralisColors.mint.withValues(alpha: 0.14),
-                    borderColor: AuralisColors.mint.withValues(alpha: 0.35),
-                  ),
-                  child: const Icon(
-                    LucideIcons.sparkles,
-                    size: 36,
-                    color: AuralisColors.mint,
-                  ),
-                ),
-                const SizedBox(height: 26),
-                const Text(
-                  'Auralis Link',
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.8,
-                    color: AuralisColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Connect to your Windows PC over local Wi-Fi.\nZero cloud, zero accounts.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    height: 1.5,
-                    color: AuralisColors.textMuted,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: AuralisTheme.glassCard(radius: 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: _verifying ? null : _openQrScanner,
-                        icon: _verifying
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: AuralisColors.mintInk,
-                                ),
-                              )
-                            : const Icon(LucideIcons.qrCode, size: 20),
-                        label: Text(
-                          _verifying ? 'Connecting…' : 'Scan Pairing QR',
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AuralisColors.mint,
-                          foregroundColor: AuralisColors.mintInk,
-                          minimumSize: const Size.fromHeight(54),
-                          shape: const StadiumBorder(),
+    return AuralisAmbientBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Pair with Auralis PC')),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: GlassCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: AuralisColors.mintSoft,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AuralisColors.mint.withValues(alpha: 0.35),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      TextButton(
-                        onPressed: _verifying ? null : _openManualIpSheet,
-                        child: const Text(
-                          'Enter IP Manually',
-                          style: TextStyle(
-                            color: AuralisColors.textMuted,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13.5,
-                          ),
-                        ),
+                      child: const Icon(
+                        Icons.qr_code_scanner_rounded,
+                        size: 36,
+                        color: AuralisColors.mint,
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Open Auralis Settings → Phone Drop Zone on your PC',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AuralisColors.textMuted,
+                  const SizedBox(height: 18),
+                  Text(
+                    'Connect to your PC',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Open Auralis Settings → Phone Drop Zone on your Windows PC and scan the pairing QR code.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: _verifying ? null : _startScan,
+                    icon: _verifying
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.camera_alt_rounded),
+                    label: Text(
+                      _verifying ? 'Verifying...' : 'Scan Pairing QR',
+                    ),
+                  ),
+                  if (_statusMessage != null) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      _statusMessage!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AuralisColors.danger),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -305,31 +206,31 @@ class _PairingScreenState extends State<PairingScreen> {
   }
 }
 
-class _QrScannerView extends StatefulWidget {
-  const _QrScannerView();
+class _PlainQrScannerPage extends StatefulWidget {
+  const _PlainQrScannerPage();
 
   @override
-  State<_QrScannerView> createState() => _QrScannerViewState();
+  State<_PlainQrScannerPage> createState() => _PlainQrScannerPageState();
 }
 
-class _QrScannerViewState extends State<_QrScannerView> {
+class _PlainQrScannerPageState extends State<_PlainQrScannerPage> {
   final MobileScannerController _controller = MobileScannerController();
-  bool _handled = false;
-  String? _errorText;
+  bool _done = false;
+  String? _error;
 
   void _onDetect(BarcodeCapture capture) {
-    if (_handled) return;
+    if (_done) return;
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue;
       if (raw == null || raw.isEmpty) continue;
-      final pc = PairedPc.tryParseQr(raw);
-      if (pc != null) {
-        _handled = true;
-        Navigator.of(context).pop(pc);
+      final parsed = PairedPc.tryParseQr(raw);
+      if (parsed != null) {
+        _done = true;
+        Navigator.of(context).pop(parsed);
         return;
       }
       setState(() {
-        _errorText = 'Not a valid Auralis pairing QR code.';
+        _error = 'Invalid Auralis pairing QR code.';
       });
     }
   }
@@ -343,77 +244,24 @@ class _QrScannerViewState extends State<_QrScannerView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      appBar: AppBar(title: const Text('Scan QR Code')),
       body: Stack(
         children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _onDetect,
-          ),
-          // Framing reticle
-          Center(
-            child: Container(
-              width: 248,
-              height: 248,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: AuralisColors.mint,
-                  width: 2.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AuralisColors.mint.withValues(alpha: 0.25),
-                    blurRadius: 24,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  IconButton.filledTonal(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(LucideIcons.x),
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.black54,
-                      foregroundColor: AuralisColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
-                    'Scan Pairing QR',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_errorText != null)
+          MobileScanner(controller: _controller, onDetect: _onDetect),
+          if (_error != null)
             Positioned(
-              left: 24,
-              right: 24,
-              bottom: 48,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AuralisColors.error.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  _errorText!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
+              left: 16,
+              right: 16,
+              bottom: 24,
+              child: Material(
+                color: Colors.redAccent,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white),
                   ),
                 ),
               ),

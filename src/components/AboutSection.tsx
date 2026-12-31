@@ -5,11 +5,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
+  BookOpen,
   Check,
   Copy,
+  Database,
   ExternalLink,
   FileText,
   FolderOpen,
+  Info,
+  Layers,
   Loader2,
   Mail,
   Power,
@@ -19,6 +23,20 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import {
+  AURALIS_DOCS,
+  type AuralisDocId,
+  type AuralisDocPage,
+} from "../data/auralisDocs";
+
+const DOC_ICONS: Record<AuralisDocId, typeof Info> = {
+  about: Info,
+  how: BookOpen,
+  features: Layers,
+  data: Database,
+  privacy: ShieldCheck,
+  terms: FileText,
+};
 
 const FORMCONNECT_API_URL = (
   import.meta.env.VITE_FORMCONNECT_API_URL || "https://formconnect.onrender.com"
@@ -100,7 +118,11 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
   const [downloadProgress, setDownloadProgress] = useState<number>(0);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetToast, setResetToast] = useState<string | null>(null);
-  const [legalModal, setLegalModal] = useState<"privacy" | "terms" | null>(null);
+  const [activeDocId, setActiveDocId] = useState<AuralisDocId | null>(null);
+  const activeDoc: AuralisDocPage | undefined = useMemo(
+    () => AURALIS_DOCS.find((doc) => doc.id === activeDocId),
+    [activeDocId]
+  );
 
   // Contact & Feedback form state
   const [name, setName] = useState("");
@@ -247,18 +269,18 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
     window.setTimeout(() => setResetToast(null), 3000);
   };
 
-  // Dismiss reset or legal modal on Escape.
+  // Dismiss reset or documentation modal on Escape.
   useEffect(() => {
-    if (!confirmResetOpen && !legalModal) return;
+    if (!confirmResetOpen && !activeDocId) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setConfirmResetOpen(false);
-        setLegalModal(null);
+        setActiveDocId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmResetOpen, legalModal]);
+  }, [confirmResetOpen, activeDocId]);
 
   const handleOpenGitHub = () => {
     void invoke("open_system_uri", {
@@ -804,138 +826,174 @@ export function AboutSection({ onQuit, onResetSettings }: AboutSectionProps) {
         </form>
       </div>
 
-      {/* Legal Card */}
+      {/* Documentation & Legal Card */}
       <div className="settings-card">
-        <div className="settings-row">
+        <div
+          className="settings-row"
+          style={{ flexDirection: "column", alignItems: "stretch", gap: 12 }}
+        >
           <div className="settings-row-info">
-            <span className="settings-row-title">Legal</span>
+            <span className="settings-row-title">
+              Documentation, Privacy &amp; Legal
+            </span>
             <span className="settings-row-desc">
-              Local-first privacy details and terms of use for Auralis
+              Learn how Auralis works, what permissions are used, and review our
+              local-first Privacy Policy &amp; Terms.
             </span>
           </div>
-          <div className="location-form">
-            <button
-              type="button"
-              className="settings-btn settings-btn--secondary"
-              onClick={() => setLegalModal("privacy")}
-            >
-              <ShieldCheck size={14} strokeWidth={2.2} />
-              Privacy Policy
-            </button>
-            <button
-              type="button"
-              className="settings-btn settings-btn--secondary"
-              onClick={() => setLegalModal("terms")}
-            >
-              <FileText size={14} strokeWidth={2.2} />
-              Terms &amp; Conditions
-            </button>
+          <div
+            className="location-form"
+            style={{ flexWrap: "wrap", gap: 8, justifyContent: "flex-start" }}
+          >
+            {AURALIS_DOCS.map((doc) => {
+              const Icon = DOC_ICONS[doc.id];
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  className="settings-btn settings-btn--secondary"
+                  onClick={() => setActiveDocId(doc.id)}
+                >
+                  <Icon size={14} strokeWidth={2.2} />
+                  {doc.shortLabel === "About"
+                    ? "About Auralis"
+                    : doc.shortLabel === "How It Works"
+                    ? "How Auralis Works"
+                    : doc.shortLabel === "Features"
+                    ? "Functions & Features"
+                    : doc.shortLabel === "Terms"
+                    ? "Terms & Conditions"
+                    : doc.shortLabel}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      {/* Legal Frosted-Glass Modal */}
-      {legalModal && (
-        <div
-          className="about-dialog-backdrop"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setLegalModal(null);
-          }}
-        >
+      {/* Documentation & Legal Frosted-Glass Modal */}
+      {activeDoc && (() => {
+        const DocIcon = DOC_ICONS[activeDoc.id];
+        return (
           <div
-            className="about-dialog about-legal-modal m3-glass"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="about-legal-modal-title"
+            className="about-dialog-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setActiveDocId(null);
+            }}
           >
-            <div className="about-legal-header">
-              <div className="about-legal-title-wrap">
-                {legalModal === "privacy" ? (
-                  <ShieldCheck size={18} strokeWidth={2.2} aria-hidden="true" />
-                ) : (
-                  <FileText size={18} strokeWidth={2.2} aria-hidden="true" />
-                )}
-                <h3 id="about-legal-modal-title" className="about-dialog-title">
-                  {legalModal === "privacy" ? "Privacy Policy" : "Terms & Conditions"}
-                </h3>
+            <div
+              className="about-dialog about-legal-modal m3-glass"
+              style={{ maxWidth: 640, width: "min(92vw, 640px)" }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="about-legal-modal-title"
+            >
+              <div className="about-legal-header">
+                <div className="about-legal-title-wrap">
+                  <DocIcon size={18} strokeWidth={2.2} aria-hidden="true" />
+                  <div>
+                    <h3 id="about-legal-modal-title" className="about-dialog-title">
+                      {activeDoc.title}
+                    </h3>
+                    {activeDoc.effectiveDate && (
+                      <p
+                        className="settings-row-desc"
+                        style={{ marginTop: 2, fontSize: 11.5 }}
+                      >
+                        Effective Date: {activeDoc.effectiveDate}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="about-legal-close-icon"
+                  onClick={() => setActiveDocId(null)}
+                  aria-label="Close dialog"
+                >
+                  <X size={16} strokeWidth={2.2} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="about-legal-close-icon"
-                onClick={() => setLegalModal(null)}
-                aria-label="Close dialog"
-              >
-                <X size={16} strokeWidth={2.2} />
-              </button>
-            </div>
 
-            <div className="about-legal-body">
-              {legalModal === "privacy" ? (
-                <>
-                  <div className="about-legal-item">
-                    <h4>Local-First Data</h4>
-                    <p>
-                      Settings, notes, to-dos, and widget layouts are stored locally on your device. Auralis has no cloud accounts and does not collect or sell personal data.
-                    </p>
+              <div className="about-legal-body">
+                {activeDoc.blocks.map((block, bIdx) => (
+                  <div key={bIdx} className="about-legal-item">
+                    {block.heading && <h4>{block.heading}</h4>}
+                    {block.paragraphs?.map((para, pIdx) => (
+                      <p
+                        key={pIdx}
+                        style={{ marginTop: pIdx > 0 || block.heading ? 6 : 0 }}
+                      >
+                        {para}
+                      </p>
+                    ))}
+                    {block.bullets && block.bullets.length > 0 && (
+                      <ul
+                        style={{
+                          margin: "8px 0 0",
+                          paddingLeft: 18,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                          fontSize: 12.5,
+                          lineHeight: 1.5,
+                          opacity: 0.9,
+                        }}
+                      >
+                        {block.bullets.map((bullet, idx) => (
+                          <li key={idx}>{bullet}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {block.numbered && block.numbered.length > 0 && (
+                      <ol
+                        style={{
+                          margin: "6px 0 0",
+                          paddingLeft: 18,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 10,
+                          fontSize: 12.5,
+                          lineHeight: 1.55,
+                          opacity: 0.92,
+                        }}
+                      >
+                        {block.numbered.map((item, idx) => (
+                          <li key={idx}>
+                            <strong>{item.title}:</strong>{" "}
+                            {item.body.split("\n").map((line, lIdx) => (
+                              <span
+                                key={lIdx}
+                                style={{
+                                  display: lIdx > 0 ? "block" : "inline",
+                                  marginTop: lIdx > 0 ? 4 : 0,
+                                }}
+                              >
+                                {line}
+                              </span>
+                            ))}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
                   </div>
-                  <div className="about-legal-item">
-                    <h4>LAN Transfers (Auralis Link)</h4>
-                    <p>
-                      Files, links, and clipboard snippets travel directly over your local Wi-Fi network between your PC and paired phone—never through external servers.
-                    </p>
-                  </div>
-                  <div className="about-legal-item">
-                    <h4>Weather &amp; Location</h4>
-                    <p>
-                      Location is only checked manually when you click <strong>Use My Location</strong>; coordinates are sent only to Open-Meteo / Nominatim to fetch weather and town names.
-                    </p>
-                  </div>
-                  <div className="about-legal-item">
-                    <h4>Calendar Sync</h4>
-                    <p>
-                      Your Google Calendar <code>.ics</code> link is stored locally and queried directly from your PC.
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="about-legal-item">
-                    <h4>Personal Use</h4>
-                    <p>Auralis is provided as-is without warranty.</p>
-                  </div>
-                  <div className="about-legal-item">
-                    <h4>Local Network Responsibility</h4>
-                    <p>
-                      Users are responsible for pairing only trusted devices on their local Wi-Fi network.
-                    </p>
-                  </div>
-                  <div className="about-legal-item">
-                    <h4>Third-Party Services</h4>
-                    <p>
-                      Weather, geocoding, and calendar feeds rely on third-party endpoints (Open-Meteo, Nominatim, Google Calendar) subject to their respective terms.
-                    </p>
-                  </div>
-                  <div className="about-legal-item">
-                    <h4>Updates</h4>
-                    <p>Terms may be updated in future releases of Auralis.</p>
-                  </div>
-                </>
-              )}
-            </div>
+                ))}
+              </div>
 
-            <div className="about-dialog-actions">
-              <button
-                type="button"
-                className="settings-btn settings-btn--secondary"
-                onClick={() => setLegalModal(null)}
-              >
-                Close
-              </button>
+              <div className="about-dialog-actions">
+                <button
+                  type="button"
+                  className="settings-btn settings-btn--secondary"
+                  onClick={() => setActiveDocId(null)}
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Quit Auralis */}
       <div className="settings-card">

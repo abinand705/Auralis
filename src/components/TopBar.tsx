@@ -683,6 +683,40 @@ export function TopBar({
       })
       .catch(() => {});
 
+    void listen("phone-link-ping", () => {
+      if (!active) return;
+      if (connectivityTimerRef.current !== null) {
+        window.clearTimeout(connectivityTimerRef.current);
+      }
+      setConnectivityAlert({
+        kind: "wifi",
+        connected: true,
+        name: "Ping from Auralis Link",
+      });
+      connectivityTimerRef.current = window.setTimeout(() => {
+        connectivityTimerRef.current = null;
+        setConnectivityAlert(null);
+      }, 3600);
+    })
+      .then((fn) => {
+        if (active) unlisteners.push(fn);
+        else fn();
+      })
+      .catch(() => {});
+
+    void listen<VolumeStatus>("phone-link-volume", (event) => {
+      if (!active || !event.payload) return;
+      setVolume({
+        level: Math.max(0, Math.min(100, Math.round(event.payload.level))),
+        muted: Boolean(event.payload.muted),
+      });
+    })
+      .then((fn) => {
+        if (active) unlisteners.push(fn);
+        else fn();
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
       if (connectivityTimerRef.current !== null) {
@@ -1714,15 +1748,22 @@ export function TopBar({
     }
     volumeDebounceRef.current = window.setTimeout(() => {
       volumeDebounceRef.current = null;
-      void invoke("set_volume", { level: next }).catch((err) => {
-        console.warn("[Auralis TopBar] Failed to set volume:", err);
-      });
+      void invoke("set_volume", { level: next })
+        .then(() => invoke("sync_volume_to_phone", { level: next, muted: volume.muted }))
+        .catch((err) => {
+          console.warn("[Auralis TopBar] Failed to set volume:", err);
+        });
     }, VOLUME_DEBOUNCE_MS);
-  }, []);
+  }, [volume.muted]);
 
   const handleToggleMute = useCallback(() => {
     void invoke<boolean>("toggle_mute")
-      .then((muted) => setVolume((prev) => ({ ...prev, muted })))
+      .then((muted) => {
+        setVolume((prev) => {
+          void invoke("sync_volume_to_phone", { level: prev.level, muted }).catch(() => {});
+          return { ...prev, muted };
+        });
+      })
       .catch((err) => {
         console.warn("[Auralis TopBar] Failed to toggle mute:", err);
       });

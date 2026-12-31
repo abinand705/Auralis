@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Calendar, Check, Plus, X } from "lucide-react";
@@ -32,6 +32,7 @@ interface CalendarCache {
 }
 
 const LOCAL_TASKS_KEY = "auralis:upcoming-events";
+const MINI_TODOS_KEY = "auralis-mini-todos";
 const COMPLETED_KEY = "auralis-completed-tasks";
 const CALENDAR_CACHE_KEY = "auralis-calendar-cache";
 const DOT_COLORS = ["#3c9b5d", "#4a90d9", "#8b72d6", "#d97757"];
@@ -115,14 +116,65 @@ export function UpcomingWidget({
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newTime, setNewTime] = useState("");
+  const skipNextPhoneSyncRef = useRef(false);
 
   useEffect(() => {
     try {
       window.localStorage.setItem(LOCAL_TASKS_KEY, JSON.stringify(localTasks));
+      const miniTodos = localTasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        completed: t.completed,
+      }));
+      window.localStorage.setItem(MINI_TODOS_KEY, JSON.stringify(miniTodos));
+      if (skipNextPhoneSyncRef.current) {
+        skipNextPhoneSyncRef.current = false;
+      } else {
+        void invoke("sync_todos_to_phone", { items: miniTodos }).catch(() => {});
+      }
     } catch {
       // Ignore storage write errors.
     }
   }, [localTasks]);
+
+  // Receive real-time mini checklist updates from Auralis Link Android app.
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<Array<{ id?: string; title?: string; completed?: boolean }>>(
+      "phone-link-todos-sync",
+      (event) => {
+        if (!active || !Array.isArray(event.payload)) return;
+        const incoming = event.payload
+          .filter(
+            (item) =>
+              typeof item?.id === "string" &&
+              typeof item?.title === "string" &&
+              item.title.trim().length > 0
+          )
+          .map((item, idx) => ({
+            id: item.id as string,
+            title: (item.title as string).trim(),
+            time: "Synced",
+            color: DOT_COLORS[idx % DOT_COLORS.length],
+            completed: Boolean(item.completed),
+            source: "local" as const,
+          }));
+        skipNextPhoneSyncRef.current = true;
+        setLocalTasks(incoming);
+      }
+    )
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     try {

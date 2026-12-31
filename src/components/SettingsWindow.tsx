@@ -33,6 +33,14 @@ import {
   type GeocodingCityResult,
 } from "./WeatherCityAutocomplete";
 import { AboutSection } from "./AboutSection";
+import {
+  clearTransferHistory,
+  formatRelativeTime,
+  formatTransferSize,
+  listenTransferHistory,
+  loadTransferHistory,
+  type DesktopTransferHistoryItem,
+} from "../utils/transferHistory";
 import { SHELL_EVENTS, type ThemeMode } from "../types/shell";
 import {
   ACCENT_SWATCHES,
@@ -523,6 +531,9 @@ export function SettingsWindow({
   const [downloadAppQr, setDownloadAppQr] = useState<string | null>(null);
   const [defaultReceiveDir, setDefaultReceiveDir] = useState<string>("Downloads\\Auralis");
   const [receiveDirNotice, setReceiveDirNotice] = useState<string | null>(null);
+  const [transferHistory, setTransferHistory] = useState<DesktopTransferHistoryItem[]>(
+    () => loadTransferHistory()
+  );
   const [autostartError, setAutostartError] = useState<string | null>(null);
   const [isUpdatingAutostart, setIsUpdatingAutostart] = useState(false);
   const [musicDraft, setMusicDraft] = useState(settings.music);
@@ -699,6 +710,17 @@ export function SettingsWindow({
       })
       .catch(() => { });
 
+    setTransferHistory(loadTransferHistory());
+    let unlistenHistory: (() => void) | undefined;
+    void listenTransferHistory((items) => {
+      if (active) setTransferHistory(items);
+    })
+      .then((fn) => {
+        if (active) unlistenHistory = fn;
+        else fn();
+      })
+      .catch(() => { });
+
     void listen<LinkStatusPayload>("phone-link-status", (event) => {
       if (active && event.payload) {
         setLinkConnected(Boolean(event.payload.connected));
@@ -713,6 +735,7 @@ export function SettingsWindow({
     return () => {
       active = false;
       if (unlisten) unlisten();
+      if (unlistenHistory) unlistenHistory();
     };
   }, [onUpdateSettings, section, settings.linkToken]);
 
@@ -1754,6 +1777,82 @@ export function SettingsWindow({
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* Transfer History Card */}
+            <div className="settings-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Transfer History</span>
+                  <span className="settings-row-desc">
+                    Recent files sent and received via Auralis Link (stored locally)
+                  </span>
+                </div>
+                {transferHistory.length > 0 && (
+                  <button
+                    type="button"
+                    className="settings-btn settings-btn--secondary"
+                    onClick={() => {
+                      clearTransferHistory();
+                      setTransferHistory([]);
+                    }}
+                  >
+                    Clear History
+                  </button>
+                )}
+              </div>
+
+              {transferHistory.length === 0 ? (
+                <div className="settings-row">
+                  <span className="settings-row-desc">No transfers recorded yet.</span>
+                </div>
+              ) : (
+                <div className="transfer-history-list">
+                  {transferHistory.slice(0, 20).map((item) => (
+                    <div key={item.id} className="transfer-history-item">
+                      <span
+                        className={`transfer-history-dir${
+                          item.direction === "sent" ? " is-sent" : " is-received"
+                        }`}
+                        aria-label={item.direction === "sent" ? "Sent" : "Received"}
+                      >
+                        {item.direction === "sent" ? "↑" : "↓"}
+                      </span>
+                      <div className="transfer-history-meta">
+                        <span className="transfer-history-name" title={item.fileName}>
+                          {item.fileName}
+                        </span>
+                        <span className="transfer-history-sub">
+                          {item.direction === "sent" ? "Sent" : "Received"} •{" "}
+                          {formatTransferSize(item.fileSize)} •{" "}
+                          {formatRelativeTime(item.timestamp)}
+                        </span>
+                      </div>
+                      <span
+                        className={`placeholder-tag transfer-history-status${
+                          item.status === "completed" ? " is-ok" : " is-fail"
+                        }`}
+                      >
+                        {item.status === "completed" ? "Completed" : "Failed"}
+                      </span>
+                      {item.localPath && (
+                        <button
+                          type="button"
+                          className="settings-btn settings-btn--secondary transfer-history-open-btn"
+                          onClick={() =>
+                            void invoke("open_file_location", {
+                              path: item.localPath,
+                            }).catch(() => {})
+                          }
+                          title="Open Folder"
+                        >
+                          Open Folder
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {settings.pairedPhone && (

@@ -5,6 +5,7 @@ const NAV_LINKS = [
   { href: "#features", label: "Features" },
   { href: "#specs", label: "Specs" },
   { href: "#download", label: "Download" },
+  { href: "#docs", label: "Docs" },
   { href: "#mobile-app", label: "Connect Phone" },
 ];
 

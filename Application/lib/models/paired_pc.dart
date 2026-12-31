@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+const String _pairingObfuscationKey = 'AuralisLinkPairingV1!';
+
 class PairedPc {
   const PairedPc({
     required this.pcName,
@@ -55,6 +57,19 @@ class PairedPc {
         queryParameters: {'token': token},
       );
 
+  PairedPc copyWith({
+    String? pcName,
+    String? host,
+    int? port,
+    String? token,
+  }) =>
+      PairedPc(
+        pcName: pcName ?? this.pcName,
+        host: host ?? this.host,
+        port: port ?? this.port,
+        token: token ?? this.token,
+      );
+
   Map<String, dynamic> toJson() => {
         'pcName': pcName,
         'host': host,
@@ -78,18 +93,59 @@ class PairedPc {
     }
 
     return PairedPc(
-      pcName: rawName.isEmpty ? rawHost : rawName,
+      pcName: rawName.isEmpty ? 'Windows PC' : rawName,
       host: rawHost,
       port: parsedPort.clamp(1, 65535),
       token: rawToken,
     );
   }
 
-  /// Parses the pairing QR JSON payload:
-  /// `{"pcName":"Abinand-PC","host":"192.168.x.x","port":53318,"token":"<secret>"}`
+  /// Decodes the obfuscated pairing code (`auralis://pair?c=<base64url>`),
+  /// token-only URI (`auralis://pair?t=<token>`), or legacy raw JSON payload.
   static PairedPc? tryParseQr(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (trimmed.startsWith('auralis://pair')) {
+      final uri = Uri.tryParse(trimmed);
+      if (uri == null) return null;
+
+      final encoded = uri.queryParameters['c'] ?? uri.queryParameters['code'];
+      if (encoded != null && encoded.isNotEmpty) {
+        try {
+          final normalized = base64Url.normalize(encoded);
+          final xored = base64Url.decode(normalized);
+          final keyBytes = utf8.encode(_pairingObfuscationKey);
+          final plainBytes = List<int>.generate(
+            xored.length,
+            (i) => xored[i] ^ keyBytes[i % keyBytes.length],
+          );
+          final jsonStr = utf8.decode(plainBytes);
+          final decoded = jsonDecode(jsonStr);
+          if (decoded is Map<String, dynamic>) {
+            return PairedPc.fromJson(decoded);
+          }
+        } catch (_) {
+          return null;
+        }
+      }
+
+      // Token-only pairing (requires host discovery before handshake).
+      final tokenOnly = uri.queryParameters['t'];
+      if (tokenOnly != null && tokenOnly.trim().isNotEmpty) {
+        return PairedPc(
+          pcName: 'Auralis PC',
+          host: uri.queryParameters['h']?.trim() ?? '',
+          port: int.tryParse(uri.queryParameters['p'] ?? '') ?? 53318,
+          token: tokenOnly.trim(),
+        );
+      }
+      return null;
+    }
+
+    // Legacy raw JSON fallback.
     try {
-      final decoded = jsonDecode(raw.trim());
+      final decoded = jsonDecode(trimmed);
       if (decoded is Map<String, dynamic>) {
         return PairedPc.fromJson(decoded);
       }

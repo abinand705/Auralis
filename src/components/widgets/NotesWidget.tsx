@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Trash2 } from "lucide-react";
 import type { WidgetShapeId } from "../../utils/settings";
 import { WidgetShape } from "../WidgetShape";
@@ -41,6 +42,28 @@ export function NotesWidget({ shape = "scalloped" }: NotesWidgetProps) {
     const hide = window.setTimeout(() => setSavedFlag(false), 1200);
     return () => window.clearTimeout(hide);
   }, [savedFlag]);
+
+  // Receive quick notes pushed from Auralis Link Android app.
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("phone-link-note", (event) => {
+      if (!active || typeof event.payload !== "string") return;
+      const incoming = event.payload.trim();
+      if (!incoming) return;
+      setText((prev) => (prev.trim() ? `${prev.trimEnd()}\n• ${incoming}` : `• ${incoming}`));
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   const handleClear = () => {
     setText("");

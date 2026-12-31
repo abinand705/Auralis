@@ -968,7 +968,7 @@ pub async fn send_files_to_phone(
     start_qr_fallback_server(&app, &state, entries).await
 }
 
-fn is_http_url(text: &str) -> bool {
+pub(crate) fn is_http_url(text: &str) -> bool {
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
         return false;

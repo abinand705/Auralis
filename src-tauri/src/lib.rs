@@ -108,9 +108,22 @@ struct MonitorInfo {
 }
 
 #[cfg(target_os = "windows")]
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+struct RemoteCursorPoint {
+    x: i32,
+    y: i32,
+}
+
+#[cfg(target_os = "windows")]
 #[link(name = "user32")]
 extern "system" {
     fn keybd_event(b_vk: u8, b_scan: u8, dw_flags: u32, dw_extra_info: usize);
+    fn mouse_event(dw_flags: u32, dx: u32, dy: u32, dw_data: u32, dw_extra_info: usize);
+    fn GetCursorPos(lp_point: *mut RemoteCursorPoint) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    fn MessageBeep(u_type: u32) -> i32;
     fn GetAsyncKeyState(v_key: i32) -> i16;
     fn OpenClipboard(hwnd_new_owner: isize) -> i32;
     fn CloseClipboard() -> i32;
@@ -1323,7 +1336,7 @@ async fn get_media_status(
 }
 
 #[cfg(target_os = "windows")]
-fn send_media_key_fallback(action: &str) -> Result<(), String> {
+pub(crate) fn send_media_key_fallback(action: &str) -> Result<(), String> {
     let vk = match action {
         "play_pause" => VK_MEDIA_PLAY_PAUSE,
         "next" => VK_MEDIA_NEXT_TRACK,
@@ -1335,6 +1348,118 @@ fn send_media_key_fallback(action: &str) -> Result<(), String> {
         keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
     }
     Ok(())
+}
+
+pub(crate) fn send_key_action(code: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let vk: u8 = match code {
+            "left" => 0x25,  // VK_LEFT
+            "right" => 0x27, // VK_RIGHT
+            "up" => 0x26,    // VK_UP
+            "down" => 0x28,  // VK_DOWN
+            "space" => 0x20, // VK_SPACE
+            other => return Err(format!("Unsupported key code: {other}")),
+        };
+        unsafe {
+            keybd_event(vk, 0, 0, 0);
+            keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = code;
+        Err("Key simulation is only supported on Windows.".to_string())
+    }
+}
+
+pub(crate) fn move_mouse_relative(dx: i32, dy: i32) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut pt = RemoteCursorPoint::default();
+        unsafe {
+            if GetCursorPos(&mut pt) == 0 {
+                return Err("Failed to read cursor position.".to_string());
+            }
+            let next_x = pt.x.saturating_add(dx);
+            let next_y = pt.y.saturating_add(dy);
+            SetCursorPos(next_x, next_y);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (dx, dy);
+        Err("Pointer control is only supported on Windows.".to_string())
+    }
+}
+
+pub(crate) fn mouse_left_click() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+        const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+        unsafe {
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Mouse click is only supported on Windows.".to_string())
+    }
+}
+
+pub(crate) fn get_volume_status_internal() -> Result<(u32, bool), String> {
+    get_volume_status().map(|v| (v.level, v.muted))
+}
+
+pub(crate) fn set_volume_level_internal(level: u32) -> Result<(u32, bool), String> {
+    set_volume(level)?;
+    get_volume_status_internal()
+}
+
+pub(crate) fn pc_action_handler(action: &str) -> Result<Option<(u32, bool)>, String> {
+    match action {
+        "lock" => {
+            lock_workstation()?;
+            Ok(None)
+        }
+        "mute" => {
+            let muted = toggle_mute()?;
+            let level = get_volume_status().map(|v| v.level).unwrap_or(0);
+            Ok(Some((level, muted)))
+        }
+        "sleep_display" => {
+            #[cfg(target_os = "windows")]
+            {
+                const HWND_BROADCAST: isize = -1;
+                const WM_SYSCOMMAND: u32 = 0x0112;
+                const SC_MONITORPOWER: usize = 0xF170;
+                unsafe {
+                    SendMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+                }
+                Ok(None)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                Err("Display sleep is only supported on Windows.".to_string())
+            }
+        }
+        "ping" => {
+            #[cfg(target_os = "windows")]
+            {
+                const MB_ICONASTERISK: u32 = 0x0000_0040;
+                unsafe {
+                    MessageBeep(MB_ICONASTERISK);
+                }
+            }
+            Ok(None)
+        }
+        other => Err(format!("Unsupported PC action: {other}")),
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -2582,6 +2707,43 @@ fn open_external_url(url: String) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         open_url_windows(trimmed)
+    }
+}
+
+#[tauri::command]
+fn open_file_location(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let p = std::path::PathBuf::from(path.trim());
+        if p.exists() {
+            let arg = if p.is_file() {
+                format!("/select,\"{}\"", p.to_string_lossy())
+            } else {
+                format!("\"{}\"", p.to_string_lossy())
+            };
+            std::process::Command::new("explorer")
+                .raw_arg(arg)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+            return Ok(());
+        } else if let Some(parent) = p.parent() {
+            if parent.exists() {
+                std::process::Command::new("explorer")
+                    .arg(parent)
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .map_err(|e| format!("Failed to open folder: {e}"))?;
+                return Ok(());
+            }
+        }
+        return Err("File location no longer exists.".to_string());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Err("Not supported on this platform.".to_string())
     }
 }
 
@@ -4050,6 +4212,7 @@ pub fn run() {
             set_autostart_enabled,
             play_fallback_media,
             open_app_data_folder,
+            open_file_location,
             open_external_url,
             pick_receive_folder,
             set_widgets_window_visible,
@@ -4084,6 +4247,8 @@ pub fn run() {
             link_server::get_default_receive_dir,
             link_server::get_download_app_qr,
             link_server::open_received_url,
+            link_server::sync_todos_to_phone,
+            link_server::sync_volume_to_phone,
             read_clipboard_text,
             set_dropzone_state,
             set_topbar_transfer_state,

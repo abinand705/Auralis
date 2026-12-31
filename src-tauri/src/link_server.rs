@@ -16,7 +16,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio_util::io::ReaderStream;
@@ -26,7 +26,6 @@ pub const DEFAULT_LINK_PORT: u16 = 53318;
 pub const MOBILE_APP_DOWNLOAD_URL: &str = "https://abinandes.vercel.app/";
 const PAIRING_OBFUSCATION_KEY: &[u8] = b"AuralisLinkPairingV1!";
 const TOKEN_FILE_NAME: &str = "auralis-link-token.txt";
-const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024; // 512 MB
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -116,6 +115,16 @@ struct WsClientMessage {
     msg_type: Option<String>,
     id: Option<String>,
     status: Option<String>,
+    text: Option<String>,
+    content: Option<String>,
+    action: Option<String>,
+    value: Option<i32>,
+    code: Option<String>,
+    dx: Option<f64>,
+    dy: Option<f64>,
+    items: Option<serde_json::Value>,
+    pct: Option<u8>,
+    charging: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -135,6 +144,7 @@ struct LinkServerInner {
     pending_acks: Mutex<HashMap<String, String>>,
     receive_dir: Mutex<Option<PathBuf>>,
     auto_open_urls: AtomicBool,
+    todos_json: Mutex<Option<serde_json::Value>>,
 }
 
 impl LinkServerState {
@@ -156,6 +166,7 @@ impl LinkServerState {
                 pending_acks: Mutex::new(HashMap::new()),
                 receive_dir: Mutex::new(None),
                 auto_open_urls: AtomicBool::new(false),
+                todos_json: Mutex::new(None),
             }),
         }
     }
@@ -491,6 +502,38 @@ async fn handle_ws_socket(state: LinkServerState, socket: WebSocket) {
     }
     state.emit_status();
 
+    // Immediately send a welcome frame with the real PC name once token is verified.
+    let welcome = serde_json::json!({
+        "type": "welcome",
+        "pcName": state.inner.pc_name,
+        "port": state.current_port(),
+    })
+    .to_string();
+    if let Ok(senders) = state.inner.active_senders.lock() {
+        if let Some(conn_tx) = senders.get(&conn_id) {
+            let _ = conn_tx.send(welcome);
+            if let Ok((level, muted)) = crate::get_volume_status_internal() {
+                let vol_msg = serde_json::json!({
+                    "type": "volume_status",
+                    "level": level,
+                    "muted": muted,
+                })
+                .to_string();
+                let _ = conn_tx.send(vol_msg);
+            }
+            if let Ok(todos_guard) = state.inner.todos_json.lock() {
+                if let Some(ref items) = *todos_guard {
+                    let todos_msg = serde_json::json!({
+                        "type": "todos_sync",
+                        "items": items,
+                    })
+                    .to_string();
+                    let _ = conn_tx.send(todos_msg);
+                }
+            }
+        }
+    }
+
     let (mut ws_tx, mut ws_rx) = socket.split();
 
     let writer = tokio::spawn(async move {
@@ -505,34 +548,198 @@ async fn handle_ws_socket(state: LinkServerState, socket: WebSocket) {
         match message {
             Message::Text(raw) => {
                 if let Ok(parsed) = serde_json::from_str::<WsClientMessage>(&raw) {
-                    if parsed.msg_type.as_deref() == Some("ack") {
-                        let ack_id = parsed.id.unwrap_or_default();
-                        let ack_status = parsed.status.unwrap_or_else(|| "done".to_string());
-                        let file_name = state
-                            .inner
-                            .pending_acks
-                            .lock()
-                            .ok()
-                            .and_then(|mut m| m.remove(&ack_id))
-                            .unwrap_or_else(|| "File".to_string());
-                        if ack_status == "done" {
-                            if let Ok(mut files) = state.inner.shared_files.lock() {
-                                files.remove(&ack_id);
+                    let msg_type = parsed.msg_type.as_deref().unwrap_or("");
+                    match msg_type {
+                        "ack" => {
+                            let ack_id = parsed.id.unwrap_or_default();
+                            let ack_status = parsed.status.unwrap_or_else(|| "done".to_string());
+                            let file_name = state
+                                .inner
+                                .pending_acks
+                                .lock()
+                                .ok()
+                                .and_then(|mut m| m.remove(&ack_id))
+                                .unwrap_or_else(|| "File".to_string());
+                            if ack_status == "done" {
+                                if let Ok(mut files) = state.inner.shared_files.lock() {
+                                    files.remove(&ack_id);
+                                }
+                            }
+                            if let Some(app) = state.inner.app.lock().ok().and_then(|g| g.clone()) {
+                                emit_link_progress(
+                                    &app,
+                                    &file_name,
+                                    if ack_status == "done" { 100 } else { 0 },
+                                    if ack_status == "done" {
+                                        "done"
+                                    } else {
+                                        "error"
+                                    },
+                                    "send",
+                                );
                             }
                         }
-                        if let Some(app) = state.inner.app.lock().ok().and_then(|g| g.clone()) {
-                            emit_link_progress(
-                                &app,
-                                &file_name,
-                                if ack_status == "done" { 100 } else { 0 },
-                                if ack_status == "done" {
-                                    "done"
-                                } else {
-                                    "error"
-                                },
-                                "send",
-                            );
+                        "clipboard" => {
+                            let text = parsed
+                                .text
+                                .or(parsed.content)
+                                .unwrap_or_default()
+                                .trim()
+                                .to_string();
+                            if !text.is_empty() {
+                                if let Some(app) =
+                                    state.inner.app.lock().ok().and_then(|g| g.clone())
+                                {
+                                    let _ = app.clipboard().write_text(text.clone());
+                                    let is_url = crate::dropzone::is_http_url(&text);
+                                    let auto_opened = is_url
+                                        && state.inner.auto_open_urls.load(Ordering::SeqCst)
+                                        && open_url_in_browser(&text).is_ok();
+                                    let _ = app.emit(
+                                        "phone-link-received-text",
+                                        PhoneReceivedTextPayload {
+                                            kind: if is_url { "url" } else { "text" }.to_string(),
+                                            content: text,
+                                            auto_opened,
+                                        },
+                                    );
+                                }
+                            }
                         }
+                        "media" => {
+                            let action = parsed.action.unwrap_or_default();
+                            if action == "set_volume" {
+                                if let Some(val) = parsed.value {
+                                    let clamped = val.clamp(0, 100) as u32;
+                                    if let Ok((level, muted)) =
+                                        crate::set_volume_level_internal(clamped)
+                                    {
+                                        if let Some(app) =
+                                            state.inner.app.lock().ok().and_then(|g| g.clone())
+                                        {
+                                            let _ = app.emit(
+                                                "phone-link-volume",
+                                                serde_json::json!({
+                                                    "level": level,
+                                                    "muted": muted,
+                                                }),
+                                            );
+                                        }
+                                        let vol_msg = serde_json::json!({
+                                            "type": "volume_status",
+                                            "level": level,
+                                            "muted": muted,
+                                        })
+                                        .to_string();
+                                        let _ = state.broadcast_ws(&vol_msg);
+                                    }
+                                }
+                            } else if matches!(action.as_str(), "play_pause" | "next" | "prev") {
+                                #[cfg(target_os = "windows")]
+                                let _ = crate::send_media_key_fallback(&action);
+                            }
+                        }
+                        "pc_action" => {
+                            let action = parsed.action.unwrap_or_default();
+                            match crate::pc_action_handler(&action) {
+                                Ok(Some((level, muted))) => {
+                                    if let Some(app) =
+                                        state.inner.app.lock().ok().and_then(|g| g.clone())
+                                    {
+                                        let _ = app.emit(
+                                            "phone-link-volume",
+                                            serde_json::json!({
+                                                "level": level,
+                                                "muted": muted,
+                                            }),
+                                        );
+                                    }
+                                    let vol_msg = serde_json::json!({
+                                        "type": "volume_status",
+                                        "level": level,
+                                        "muted": muted,
+                                    })
+                                    .to_string();
+                                    let _ = state.broadcast_ws(&vol_msg);
+                                }
+                                Ok(None) => {
+                                    if action == "ping" {
+                                        if let Some(app) =
+                                            state.inner.app.lock().ok().and_then(|g| g.clone())
+                                        {
+                                            let _ = app.emit("phone-link-ping", true);
+                                        }
+                                    }
+                                }
+                                Err(_) => {}
+                            }
+                        }
+                        "todos_sync" => {
+                            if let Some(items) = parsed.items {
+                                if items.is_array() {
+                                    if let Ok(mut guard) = state.inner.todos_json.lock() {
+                                        *guard = Some(items.clone());
+                                    }
+                                    if let Some(app) =
+                                        state.inner.app.lock().ok().and_then(|g| g.clone())
+                                    {
+                                        let _ = app.emit("phone-link-todos-sync", &items);
+                                    }
+                                    let sync_msg = serde_json::json!({
+                                        "type": "todos_sync",
+                                        "items": items,
+                                    })
+                                    .to_string();
+                                    let _ = state.broadcast_ws(&sync_msg);
+                                }
+                            }
+                        }
+                        "key" => {
+                            if let Some(code) = parsed.code {
+                                let _ = crate::send_key_action(&code);
+                            }
+                        }
+                        "mouse_move" => {
+                            let dx = parsed.dx.unwrap_or(0.0).round().clamp(-250.0, 250.0) as i32;
+                            let dy = parsed.dy.unwrap_or(0.0).round().clamp(-250.0, 250.0) as i32;
+                            if dx != 0 || dy != 0 {
+                                let _ = crate::move_mouse_relative(dx, dy);
+                            }
+                        }
+                        "mouse_click" => {
+                            let _ = crate::mouse_left_click();
+                        }
+                        "notes_sync" => {
+                            let note_text = parsed
+                                .text
+                                .or(parsed.content)
+                                .unwrap_or_default()
+                                .trim()
+                                .to_string();
+                            if !note_text.is_empty() {
+                                if let Some(app) =
+                                    state.inner.app.lock().ok().and_then(|g| g.clone())
+                                {
+                                    let _ = app.emit("phone-link-note", note_text);
+                                }
+                            }
+                        }
+                        "battery" => {
+                            if let Some(pct) = parsed.pct {
+                                if let Some(app) =
+                                    state.inner.app.lock().ok().and_then(|g| g.clone())
+                                {
+                                    let _ = app.emit(
+                                        "phone-link-battery",
+                                        serde_json::json!({
+                                            "pct": pct.min(100),
+                                            "charging": parsed.charging.unwrap_or(false),
+                                        }),
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -554,7 +761,10 @@ async fn handle_upload(
     headers: axum::http::HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
-    if !state.token_matches(query.token.as_deref()) {
+    let header_token = headers
+        .get("x-auralis-token")
+        .and_then(|v| v.to_str().ok());
+    if !state.token_matches(query.token.as_deref().or(header_token)) {
         return (StatusCode::UNAUTHORIZED, "Invalid token").into_response();
     }
 
@@ -590,7 +800,7 @@ async fn handle_upload(
             emit_link_progress(app, &display_name, 0, "receiving", "receive");
         }
 
-        let mut file = match tokio::fs::File::create(&dest_path).await {
+        let raw_file = match tokio::fs::File::create(&dest_path).await {
             Ok(f) => f,
             Err(e) => {
                 if let Some(ref app) = app_handle {
@@ -603,16 +813,34 @@ async fn handle_upload(
                     .into_response();
             }
         };
+        let mut writer = BufWriter::with_capacity(256 * 1024, raw_file);
 
         let mut total_size: u64 = 0;
         let mut last_pct: u8 = 0;
         let mut chunk_count: u64 = 0;
-        while let Ok(Some(chunk)) = field.chunk().await {
+        loop {
+            let chunk = match field.chunk().await {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
+                Err(e) => {
+                    drop(writer);
+                    let _ = tokio::fs::remove_file(&dest_path).await;
+                    if let Some(ref app) = app_handle {
+                        emit_link_progress(app, &display_name, last_pct, "error", "receive");
+                    }
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        format!("Upload stream interrupted: {e}"),
+                    )
+                        .into_response();
+                }
+            };
             let chunk_len = chunk.len() as u64;
             total_size = total_size.saturating_add(chunk_len);
             total_received_all = total_received_all.saturating_add(chunk_len);
             chunk_count = chunk_count.saturating_add(1);
-            if let Err(e) = file.write_all(&chunk).await {
+            if let Err(e) = writer.write_all(&chunk).await {
+                drop(writer);
                 let _ = tokio::fs::remove_file(&dest_path).await;
                 if let Some(ref app) = app_handle {
                     emit_link_progress(app, &display_name, last_pct, "error", "receive");
@@ -635,7 +863,19 @@ async fn handle_upload(
                 }
             }
         }
-        let _ = file.flush().await;
+        if let Err(e) = writer.flush().await {
+            drop(writer);
+            let _ = tokio::fs::remove_file(&dest_path).await;
+            if let Some(ref app) = app_handle {
+                emit_link_progress(app, &display_name, last_pct, "error", "receive");
+            }
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Flush error: {e}"),
+            )
+                .into_response();
+        }
+        drop(writer);
         saved_count += 1;
 
         let path_str = dest_path.to_string_lossy().to_string();
@@ -645,10 +885,22 @@ async fn handle_upload(
             let _ = app.emit(
                 "phone-link-received",
                 PhoneReceivedFilePayload {
-                    file_name: display_name,
-                    path: path_str,
+                    file_name: display_name.clone(),
+                    path: path_str.clone(),
                     size: total_size,
                 },
+            );
+            let _ = app.emit(
+                "phone-link-history-event",
+                serde_json::json!({
+                    "id": Uuid::new_v4().to_string(),
+                    "fileName": display_name,
+                    "fileSize": total_size,
+                    "direction": "received",
+                    "status": "completed",
+                    "timestamp": chrono::Utc::now().to_rfc3339(),
+                    "localPath": path_str,
+                }),
             );
         }
     }
@@ -709,8 +961,12 @@ async fn handle_download(
     AxumState(state): AxumState<LinkServerState>,
     AxumPath(file_id): AxumPath<String>,
     Query(query): Query<TokenQuery>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
-    if !state.token_matches(query.token.as_deref()) {
+    let header_token = headers
+        .get("x-auralis-token")
+        .and_then(|v| v.to_str().ok());
+    if !state.token_matches(query.token.as_deref().or(header_token)) {
         return (StatusCode::UNAUTHORIZED, "Invalid token").into_response();
     }
 
@@ -733,10 +989,6 @@ async fn handle_download(
         .and_then(|n| n.to_str())
         .unwrap_or("file")
         .to_string();
-    let mime = mime_guess::from_path(&path)
-        .first_or_octet_stream()
-        .essence_str()
-        .to_string();
 
     let safe_ascii: String = file_name
         .chars()
@@ -754,6 +1006,8 @@ async fn handle_download(
 
     let stream_app = state.inner.app.lock().ok().and_then(|g| g.clone());
     let stream_name = file_name.clone();
+    let stream_path = path.to_string_lossy().to_string();
+    let stream_id = file_id.clone();
     let total_size = size;
     let mut sent_bytes: u64 = 0;
     let mut last_pct: u8 = 0;
@@ -776,6 +1030,18 @@ async fn handle_download(
                     finished_emitted = true;
                     last_pct = 100;
                     emit_link_progress(app, &stream_name, 100, "done", "send");
+                    let _ = app.emit(
+                        "phone-link-history-event",
+                        serde_json::json!({
+                            "id": stream_id,
+                            "fileName": stream_name,
+                            "fileSize": total_size,
+                            "direction": "sent",
+                            "status": "completed",
+                            "timestamp": chrono::Utc::now().to_rfc3339(),
+                            "localPath": stream_path,
+                        }),
+                    );
                 } else if pct >= last_pct.saturating_add(2) {
                     last_pct = pct.min(99);
                     emit_link_progress(app, &stream_name, last_pct, "sending", "send");
@@ -786,16 +1052,19 @@ async fn handle_download(
     });
     let mut resp = Response::new(Body::from_stream(stream));
     *resp.status_mut() = StatusCode::OK;
-    let headers = resp.headers_mut();
-    if let Ok(ct) = HeaderValue::from_str(&mime) {
-        headers.insert(header::CONTENT_TYPE, ct);
-    }
+    let resp_headers = resp.headers_mut();
+    resp_headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
     if let Ok(cl) = HeaderValue::from_str(&size.to_string()) {
-        headers.insert(header::CONTENT_LENGTH, cl);
+        resp_headers.insert(header::CONTENT_LENGTH, cl);
     }
     if let Ok(cd) = HeaderValue::from_str(&disposition) {
-        headers.insert(header::CONTENT_DISPOSITION, cd);
+        resp_headers.insert(header::CONTENT_DISPOSITION, cd);
     }
+    // Prevent HTTP keep-alive hangs on certain Android Wi-Fi stacks.
+    resp_headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
     resp
 }
 
@@ -814,10 +1083,12 @@ pub fn start_link_server(app: AppHandle, state: LinkServerState) {
     let router = Router::new()
         .route("/ping", get(handle_ping))
         .route("/ws", get(handle_ws_upgrade))
-        .route("/upload", post(handle_upload))
+        .route(
+            "/upload",
+            post(handle_upload).layer(DefaultBodyLimit::disable()),
+        )
         .route("/text", post(handle_text))
         .route("/download/{file_id}", get(handle_download))
-        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .with_state(state.clone());
 
     tauri::async_runtime::spawn(async move {
@@ -931,4 +1202,40 @@ pub fn open_received_url(url: String) -> Result<(), String> {
         return Err("Only http/https URLs are supported.".to_string());
     }
     open_url_in_browser(trimmed)
+}
+
+#[tauri::command]
+pub fn sync_todos_to_phone(
+    state: State<'_, LinkServerState>,
+    items: serde_json::Value,
+) -> Result<(), String> {
+    if !items.is_array() {
+        return Err("Todos payload must be an array.".to_string());
+    }
+    if let Ok(mut guard) = state.inner.todos_json.lock() {
+        *guard = Some(items.clone());
+    }
+    let msg = serde_json::json!({
+        "type": "todos_sync",
+        "items": items,
+    })
+    .to_string();
+    let _ = state.broadcast_ws(&msg);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_volume_to_phone(
+    state: State<'_, LinkServerState>,
+    level: u32,
+    muted: bool,
+) -> Result<(), String> {
+    let msg = serde_json::json!({
+        "type": "volume_status",
+        "level": level.min(100),
+        "muted": muted,
+    })
+    .to_string();
+    let _ = state.broadcast_ws(&msg);
+    Ok(())
 }

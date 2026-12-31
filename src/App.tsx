@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { SettingsWindow } from "./components/SettingsWindow";
 import { TopBar } from "./components/TopBar";
@@ -7,6 +8,10 @@ import { WidgetsLayer } from "./components/WidgetsLayer";
 import { type WorkspaceTab } from "./types/shell";
 import { applyAppearanceSettings, useSettings } from "./utils/settings";
 import { useTheme } from "./utils/theme";
+import {
+  appendTransferHistory,
+  type DesktopTransferHistoryItem,
+} from "./utils/transferHistory";
 
 function getWindowLabel(): string {
   try {
@@ -80,6 +85,28 @@ export function App() {
       // Running outside Tauri.
     });
   }, [windowLabel, settings.widgetsEnabled, settings.widgetsVisible]);
+
+  // Persist LAN file transfer history even when Settings window is closed.
+  useEffect(() => {
+    if (windowLabel !== "main") return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    void listen<DesktopTransferHistoryItem>("phone-link-history-event", (event) => {
+      if (!active || !event.payload) return;
+      appendTransferHistory(event.payload);
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [windowLabel]);
 
   const handleSearch = (query: string) => {
     // Ready to wire up to Tauri backend commands (apps, files, web search).
