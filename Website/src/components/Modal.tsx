@@ -44,7 +44,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -52,56 +52,64 @@ export function Modal({
     >
       <div
         className="glass-card relative w-full max-w-md rounded-[24px] p-6"
-        style={{ background: "rgba(22, 26, 24, 0.90)" }}
+        style={{ background: "var(--glass-bg-elevated)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#9AA8A1] transition-colors hover:bg-white/[0.09] hover:text-[#EDF2F0]"
+          className="absolute top-4 right-4 inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--subtle-fill)] text-[var(--text-muted)] transition-colors hover:bg-[var(--subtle-fill-strong)] hover:text-[var(--text-primary)]"
           aria-label="Close modal"
         >
           <X size={15} />
         </button>
 
         {info.badge && (
-          <span className="mb-3 inline-flex items-center rounded-full border border-[#7AD896]/30 bg-[#7AD896]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#7AD896]">
+          <span className="mono-tag mb-3 inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
             {info.badge}
           </span>
         )}
 
         <h3
           id="modal-title"
-          className="pr-8 text-[18px] font-semibold tracking-tight text-[#EDF2F0]"
+          className="pr-8 text-[18px] font-semibold tracking-tight text-[var(--text-primary)]"
         >
           {info.title}
         </h3>
         {info.subtitle && (
-          <p className="mt-1 text-[12.5px] font-medium text-[#9AA8A1]">{info.subtitle}</p>
+          <p className="mt-1 text-[12.5px] font-medium text-[var(--text-muted)]">
+            {info.subtitle}
+          </p>
         )}
-        <p className="mt-3 text-[13.5px] leading-relaxed text-[#9AA8A1]">{info.body}</p>
+        <p className="mt-3 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
+          {info.body}
+        </p>
 
         {info.codeBlock && (
-          <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/35 px-3.5 py-2.5">
-            <code className="min-w-0 truncate text-[12px] text-[#EDF2F0]/90">
+          <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-[var(--glass-border)] bg-[var(--code-bg)] px-3.5 py-2.5">
+            <code className="mono-tag min-w-0 truncate text-[12px] text-[var(--text-primary)]">
               {info.codeBlock}
             </code>
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#EDF2F0] transition-colors hover:bg-white/[0.12]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--subtle-fill)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--subtle-fill-strong)]"
             >
-              {copied ? <Check size={12} className="text-[#7AD896]" /> : <Copy size={12} />}
+              {copied ? (
+                <Check size={12} className="text-[var(--accent)]" />
+              ) : (
+                <Copy size={12} />
+              )}
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
         )}
 
         {info.listItems && (
-          <ul className="mt-4 space-y-2 text-[13px] leading-relaxed text-[#EDF2F0]/85">
+          <ul className="mt-4 space-y-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
             {info.listItems.map((item) => (
               <li key={item} className="flex items-start gap-2.5">
-                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#7AD896]" />
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
                 <span>{item}</span>
               </li>
             ))}
@@ -112,7 +120,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full bg-[#7AD896] px-5 py-2 text-[13px] font-semibold text-[#0A1B10] transition-colors hover:bg-[#8FE0A7]"
+            className="rounded-full bg-[var(--accent)] px-5 py-2 text-[13px] font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)]"
           >
             Got it
           </button>
